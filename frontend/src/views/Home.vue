@@ -5,7 +5,7 @@ import Switch from "@/components/ui/Switch.vue";
 import HomeMetricsCard from "@/components/HomeMetricsCard.vue";
 import { useMessage } from "@/composables/useMessage";
 import { showModal } from "@/composables/useModal";
-import { getAdRuntime } from "@/services/clientApi";
+import { getAdRuntime, getAgentRunModeStatus } from "@/services/clientApi";
 import {
   appState,
   appViewState,
@@ -26,6 +26,7 @@ const AD_UPDATED_EVENT = "ad:updated";
 const OPEN_AD_EVENT = "cursor:open-ad";
 
 const adRuntime = ref(null);
+const agentRunModeStatus = ref(null);
 let unsubscribeAdUpdated = null;
 
 function asString(value) {
@@ -67,11 +68,49 @@ const homeAds = computed(() => {
     .filter(Boolean);
 });
 
+const agentRunModeWarning = computed(() => {
+  const status = agentRunModeStatus.value && typeof agentRunModeStatus.value === "object"
+    ? agentRunModeStatus.value
+    : {};
+  if (!asBoolean(status.needsRunEverything)) {
+    return "";
+  }
+  return asString(status.warning)
+    || "Cursor Agent Run Mode 当前不是 Run Everything，Windows 下可能阻塞 MCP/终端执行。";
+});
+
+const agentRunModeDetails = computed(() => {
+  const status = agentRunModeStatus.value && typeof agentRunModeStatus.value === "object"
+    ? agentRunModeStatus.value
+    : {};
+  const parts = [];
+  const approvalMode = asString(status.approvalMode);
+  const policyType = asString(status.userConfiguredPolicyType);
+  if (approvalMode) {
+    parts.push(`approvalMode=${approvalMode}`);
+  }
+  if (policyType) {
+    parts.push(`policy=${policyType}`);
+  }
+  if (asBoolean(status.recentSandboxUnsupportedError)) {
+    parts.push("检测到 Windows sandbox 报错");
+  }
+  return parts.join(" · ");
+});
+
 async function syncAdRuntimeQuietly() {
   try {
     adRuntime.value = await getAdRuntime();
   } catch (_error) {
     adRuntime.value = null;
+  }
+}
+
+async function syncAgentRunModeQuietly() {
+  try {
+    agentRunModeStatus.value = await getAgentRunModeStatus();
+  } catch (_error) {
+    agentRunModeStatus.value = null;
   }
 }
 
@@ -101,6 +140,7 @@ async function handleRefreshState() {
   const [serviceStateResult] = await Promise.allSettled([
     syncServiceState(),
     syncHomeMetrics(),
+    syncAgentRunModeQuietly(),
   ]);
   if (serviceStateResult.status === "rejected") {
     await showActionError("刷新失败", toUserError(serviceStateResult.reason));
@@ -139,6 +179,7 @@ async function handleDirectModeChange(enabled) {
 onMounted(() => {
   unsubscribeAdUpdated = Events.On(AD_UPDATED_EVENT, handleAdUpdated);
   void syncAdRuntimeQuietly();
+  void syncAgentRunModeQuietly();
 });
 
 onBeforeUnmount(() => {
@@ -158,6 +199,21 @@ onBeforeUnmount(() => {
       @refresh="handleRefreshMetrics"
       @open-ad="handleOpenHomeAd"
     />
+
+    <div
+      v-if="agentRunModeWarning"
+      class="rounded-[8px] border border-[#7c2d12] bg-[#2b1710] px-3 py-2 text-sm text-[#fed7aa]"
+    >
+      <div class="flex items-start gap-2">
+        <span class="icon-[mdi--alert-outline] mt-[2px] shrink-0 text-[16px]"></span>
+        <div class="min-w-0">
+          <div>{{ agentRunModeWarning }}</div>
+          <div v-if="agentRunModeDetails" class="mt-1 text-xs text-[#fdba74]">
+            {{ agentRunModeDetails }}
+          </div>
+        </div>
+      </div>
+    </div>
 
     <Card>
       <div class="flex flex-col gap-4">

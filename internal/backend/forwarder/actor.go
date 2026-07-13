@@ -64,6 +64,7 @@ type streamTimerKind string
 const (
 	streamTimerProviderResume       streamTimerKind = "provider_resume"
 	streamTimerNonStreamingRecovery streamTimerKind = "non_streaming_recovery"
+	streamTimerNonStreamingDeadline streamTimerKind = "non_streaming_deadline"
 	streamTimerShellForeground      streamTimerKind = "shell_foreground"
 	streamTimerShellTransportClose  streamTimerKind = "shell_transport_close"
 	streamTimerOrphanCancel         streamTimerKind = "orphan_cancel"
@@ -995,6 +996,12 @@ func (service *Service) handleTimerEvent(stream *ActiveStream, payload *streamTi
 			return nil
 		}
 		return service.recoverNonStreamingExecAfterStreamClose(stream, current)
+	case streamTimerNonStreamingDeadline:
+		current, ok := snapshotPendingExec(stream, payload.ExecID)
+		if !ok || current.MessageID != payload.MessageID || isTerminalExecStreamState(current.StreamState) {
+			return nil
+		}
+		return service.recoverNonStreamingExecAfterDeadline(stream, current)
 	case streamTimerShellForeground:
 		return service.recoverShellWithoutTerminalIfNeeded(stream, payload.ExecID, payload.MessageID, shellRecoveryReasonForegroundDeadline)
 	case streamTimerShellTransportClose:

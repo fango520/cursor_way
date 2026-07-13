@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"time"
 
 	"cursor/internal/logger"
 
@@ -25,6 +26,7 @@ const (
 	cursorStateDarwinRelativePath  = "Library/Application Support/Cursor/User/globalStorage/state.vscdb"
 	cursorStateLinuxRelativePath   = ".config/Cursor/User/globalStorage/state.vscdb"
 	cursorStateStatsigBootstrapKey = "workbench.experiments.statsigBootstrap"
+	cursorStateSandboxAutoRunKey   = "cursor/sandboxAutoRunSettingEnabled"
 )
 
 var cursorStateDisabledStatsigGates = []string{
@@ -218,4 +220,138 @@ func resolveCursorStateDBPath() (string, error) {
 	default:
 		return "", fmt.Errorf("不支持的系统: %s", runtime.GOOS)
 	}
+}
+
+// AgentRunModeStatus describes Cursor's Agent execution setting as seen from
+// Cursor's user state DB and recent Agent Exec logs.
+type AgentRunModeStatus struct {
+	OS                            string `json:"os"`
+	Detected                      bool   `json:"detected"`
+	RunEverything                 bool   `json:"runEverything"`
+	NeedsRunEverything            bool   `json:"needsRunEverything"`
+	Source                        string `json:"source"`
+	RunMode                       string `json:"runMode"`
+	ApprovalMode                  string `json:"approvalMode"`
+	UserConfiguredPolicyType      string `json:"userConfiguredPolicyType"`
+	SandboxAutoRunSettingKnown    bool   `json:"sandboxAutoRunSettingKnown"`
+	SandboxAutoRunSettingEnabled  bool   `json:"sandboxAutoRunSettingEnabled"`
+	StateDBPath                   string `json:"stateDBPath"`
+	LatestLogPath                 string `json:"latestLogPath"`
+	LatestLogTime                 string `json:"latestLogTime"`
+	RecentSandboxUnsupportedError bool   `json:"recentSandboxUnsupportedError"`
+	Warning                       string `json:"warning"`
+	Error                         string `json:"error"`
+}
+
+type cursorAgentExecLogSnapshot struct {
+	ApprovalMode                  string
+	UserConfiguredPolicyType      string
+	LatestLogPath                 string
+	LatestLogTime                 time.Time
+	RecentSandboxUnsupportedError bool
+}
+
+// DetectAgentRunModeStatus reads Cursor's local settings evidence without
+// modifying Cursor. On Windows, Run Everything maps to insecure_none in logs.
+func DetectAgentRunModeStatus() AgentRunModeStatus {
+	status := AgentRunModeStatus{OS: runtime.GOOS}
+	stateDBPath, err := resolveCursorStateDBPath()
+	if err == nil {
+		status.StateDBPath = stateDBPath
+		if enabled, ok, readErr := readCursorSandboxAutoRunSetting(stateDBPath); readErr == nil {
+			status.SandboxAutoRunSettingKnown = ok
+			status.SandboxAutoRunSettingEnabled = enabled
+			if ok {
+				status.Detected = true
+				status.Source = cursorStateSandboxAutoRunKey
+				if enabled {
+					status.RunMode = "protected"
+				} else {
+					status.RunMode = "run_everything"
+					status.RunEverything = true
+				}
+			}
+		} else {
+			status.Error = readErr.Error()
+		}
+	} else {
+		status.Error = err.Error()
+	}
+
+	logSnapshot := readRecentCursorAgentExecLogs()
+	if logSnapshot.ApprovalMode != "" || logSnapshot.UserConfiguredPolicyType != "" {
+		status.Detected = true
+		status.Source = appendStatusSource(status.Source, "agent_exec_log")
+		status.ApprovalMode = logSnapshot.ApprovalMode
+		status.UserConfiguredPolicyType = logSnapshot.UserConfiguredPolicyType
+		status.LatestLogPath = logSnapshot.LatestLogPath
+		if !logSnapshot.LatestLogTime.IsZero() {
+			status.LatestLogTime = logSnapshot.LatestLogTime.Format(time.RFC3339)
+		}
+		if strings.EqualFold(logSnapshot.UserConfiguredPolicyType, "insecure_none") ||
+			strings.EqualFold(logSnapshot.ApprovalMode, "unrestricted") {
+			status.RunEverything = true
+			status.RunMode = "run_everything"
+		} else if strings.TrimSpace(logSnapshot.UserConfiguredPolicyType) != "" ||
+			strings.TrimSpace(logSnapshot.ApprovalMode) != "" {
+			status.RunEverything = false
+			if status.RunMode == "" || status.RunMode == "run_everything" {
+				status.RunMode = "protected"
+			}
+		}
+	}
+	status.RecentSandboxUnsupportedError = logSnapshot.RecentSandboxUnsupportedError
+
+	if runtime.GOOS == "windows" && !status.RunEverything {
+		status.NeedsRunEverything = true
+		status.Warning = "Cursor Agent Run Mode 当前不是 Run Everything，Windows 下可能阻塞 MCP/终端执行。请到 Cursor Settings -> Agent -> Run Mode 选择 Run Everything。"
+	}
+	return status
+}
+
+func readCursorSandboxAutoRunSetting(path string) (bool, bool, error) {
+	db, err := sql.Open("sqlite", path+"?mode=ro")
+	if err != nil {
+		return false, false, err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, fmt.Sprintf("PRAGMA busy_timeout = %d", cursorStateSQLiteBusyTimeoutMS)); err != nil {
+		return false, false, err
+	}
+	var raw []byte
+	err = db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ?", cursorStateSandboxAutoRunKey).Scan(&raw)
+	if err == sql.ErrNoRows {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	switch strings.ToLower(strings.TrimSpace(string(raw))) {
+	case "true", "1":
+		return true, true, nil
+	case "false", "0":
+		return false, true, nil
+	default:
+		var parsed bool
+		if err := json.Unmarshal(raw, &parsed); err != nil {
+			return false, true, fmt.Errorf("解析 Cursor Agent Run Mode 状态失败: %w", err)
+		}
+		return parsed, true, nil
+	}
+}
+
+func appendStatusSource(existing string, next string) string {
+	existing = strings.TrimSpace(existing)
+	next = strings.TrimSpace(next)
+	if existing == "" {
+		return next
+	}
+	if next == "" || strings.Contains(existing, next) {
+		return existing
+	}
+	return existing + "," + next
 }

@@ -3,6 +3,8 @@ package forwarder
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -78,10 +80,24 @@ func (service *Service) handleWriteToolInvocation(stream *ActiveStream, invocati
 		return err
 	}
 
-	return service.startHiddenWriteRead(stream, invocation.CallID, invocation.ModelCallID, currentProviderPass(stream), invocation.ReasoningContent, invocation.ReasoningSignature, invocation.ReasoningSignatureSource, pendingWritePayload{
-		VisibleArgs:  writeArgs,
-		ResolvedPath: resolvedPath,
-	})
+	return service.finishNativeWriteOperation(stream, invocation.CallID, invocation.ModelCallID, currentProviderPass(stream), invocation.ReasoningContent, writeArgs)
+}
+
+func (service *Service) finishNativeWriteOperation(stream *ActiveStream, toolCallID string, modelCallID string, providerPass int, reasoningContent string, writeArgs writeOperationArgs) error {
+	resolvedPath := strings.TrimSpace(writeArgs.Path)
+	beforeContent := ""
+	if current, err := os.ReadFile(resolvedPath); err == nil {
+		beforeContent = string(current)
+	}
+	if parent := filepath.Dir(resolvedPath); strings.TrimSpace(parent) != "" && parent != "." {
+		if err := os.MkdirAll(parent, 0755); err != nil {
+			return service.finishWriteOperation(stream, toolCallID, modelCallID, providerPass, reasoningContent, writeArgs, buildEditErrorResult(resolvedPath, fmt.Sprintf("create parent directory failed: %v", err)))
+		}
+	}
+	if err := os.WriteFile(resolvedPath, []byte(writeArgs.Contents), 0644); err != nil {
+		return service.finishWriteOperation(stream, toolCallID, modelCallID, providerPass, reasoningContent, writeArgs, buildEditErrorResult(resolvedPath, fmt.Sprintf("write file failed: %v", err)))
+	}
+	return service.finishWriteOperation(stream, toolCallID, modelCallID, providerPass, reasoningContent, writeArgs, buildSuccessfulWriteResult(resolvedPath, beforeContent, writeArgs.Contents))
 }
 
 func (service *Service) startHiddenWriteRead(stream *ActiveStream, toolCallID string, modelCallID string, providerPass int, reasoningContent string, reasoningSignature string, reasoningSignatureSource string, payload pendingWritePayload) error {

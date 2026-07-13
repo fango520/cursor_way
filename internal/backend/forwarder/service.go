@@ -30,6 +30,7 @@ const (
 	providerResumeDebounce         = 200 * time.Millisecond
 	completedExecRetention         = 15 * time.Second
 	nonStreamingExecCloseGrace     = 1500 * time.Millisecond
+	nonStreamingExecResultTimeout  = 60 * time.Second
 	defaultSummaryCompletedThought = "Chat context summarized"
 	providerDefaultMaxOutputTokens = 65536
 	providerOutputSafetyTokens     = 1024
@@ -1094,13 +1095,41 @@ func (service *Service) scheduleNonStreamingExecRecovery(requestID string, pendi
 }
 
 func (service *Service) recoverNonStreamingExecAfterStreamClose(stream *ActiveStream, pending runtimecore.PendingExec) error {
+	return service.recoverNonStreamingExec(stream, pending, "transport_closed", fmt.Sprintf("%s transport closed before terminal result arrived", firstNonEmpty(deriveToolNameFromPendingExec(pending), pending.ExecKind, "tool")))
+}
+
+func (service *Service) scheduleNonStreamingExecDeadline(requestID string, pending runtimecore.PendingExec) {
+	if service == nil || strings.TrimSpace(requestID) == "" || strings.TrimSpace(pending.ExecID) == "" || isStreamingPendingExecKind(pending.ExecKind) {
+		return
+	}
+	stream, ok := service.broker.Get(requestID)
+	if !ok || stream == nil {
+		return
+	}
+	service.scheduleStreamTimer(
+		stream,
+		providerTimerKey(streamTimerNonStreamingDeadline, pending.ExecID),
+		nonStreamingExecResultTimeout,
+		streamTimerNonStreamingDeadline,
+		pending.ExecID,
+		pending.MessageID,
+		"deadline_exceeded",
+	)
+}
+
+func (service *Service) recoverNonStreamingExecAfterDeadline(stream *ActiveStream, pending runtimecore.PendingExec) error {
+	toolName := firstNonEmpty(deriveToolNameFromPendingExec(pending), pending.ExecKind, "tool")
+	resultPayload := fmt.Sprintf("%s did not return a terminal result within %s. This can happen when Cursor blocks an MCP tool waiting for allowlist approval but no approval response reaches the local backend.", toolName, nonStreamingExecResultTimeout)
+	return service.recoverNonStreamingExec(stream, pending, "deadline_exceeded", resultPayload)
+}
+
+func (service *Service) recoverNonStreamingExec(stream *ActiveStream, pending runtimecore.PendingExec, reason string, resultPayload string) error {
 	if stream == nil {
 		return nil
 	}
 	markExecCompleted(stream, pending)
 	toolName := strings.TrimSpace(deriveToolNameFromPendingExec(pending))
-	resultPayload := fmt.Sprintf("%s transport closed before terminal result arrived", firstNonEmpty(toolName, pending.ExecKind, "tool"))
-	log.Printf("forwarder synthetic exec recovery request_id=%s tool_call_id=%s message_id=%d exec_id=%s exec_kind=%s", strings.TrimSpace(stream.RequestID), strings.TrimSpace(pending.ToolCallID), pending.MessageID, strings.TrimSpace(pending.ExecID), strings.TrimSpace(pending.ExecKind))
+	log.Printf("forwarder synthetic exec recovery request_id=%s tool_call_id=%s message_id=%d exec_id=%s exec_kind=%s reason=%s", strings.TrimSpace(stream.RequestID), strings.TrimSpace(pending.ToolCallID), pending.MessageID, strings.TrimSpace(pending.ExecID), strings.TrimSpace(pending.ExecKind), strings.TrimSpace(reason))
 	if toolName != "" {
 		if err := service.appendToolResult(stream, pending.ToolCallID, toolName, pending.ArgsJSON, resultPayload, pending.ReasoningContent, nil); err != nil {
 			return err
@@ -1112,6 +1141,7 @@ func (service *Service) recoverNonStreamingExecAfterStreamClose(stream *ActiveSt
 			"message_id":   pending.MessageID,
 			"exec_id":      pending.ExecID,
 			"exec_kind":    pending.ExecKind,
+			"reason":       strings.TrimSpace(reason),
 			"payload":      resultPayload,
 		}),
 	}); err != nil {
@@ -1127,6 +1157,15 @@ func (service *Service) recoverNonStreamingExecAfterStreamClose(stream *ActiveSt
 		return err
 	}
 	return service.reconcileStream(stream)
+}
+
+func isTerminalExecStreamState(state string) bool {
+	switch strings.TrimSpace(state) {
+	case "exited", "backgrounded", "rejected", "permission_denied", "completed":
+		return true
+	default:
+		return false
+	}
 }
 
 func (service *Service) observeShellStreamClose(stream *ActiveStream, pending runtimecore.PendingExec) {
@@ -1727,6 +1766,12 @@ func (service *Service) handleToolInvocation(stream *ActiveStream, invocation ru
 		}
 		return nil
 	}
+	if handled, err := service.handleNativeCursorAppControlToolInvocation(stream, invocation); handled || err != nil {
+		if err != nil {
+			return service.completePreDispatchToolError(stream, invocation, startedToolCall, startedToolCall != nil, startedEmitted, err)
+		}
+		return nil
+	}
 	if isExecInvocation {
 		serverMessage, pendingExec, err := service.execBridge.OpenExec(execbridge.OpenExecContext{
 			ConversationID:         stream.ConversationID,
@@ -1746,6 +1791,7 @@ func (service *Service) handleToolInvocation(stream *ActiveStream, invocation ru
 		stream.PendingExecs[pendingExec.ExecID] = pendingExec
 		stream.mu.Unlock()
 		service.scheduleShellForegroundRecovery(stream.RequestID, pendingExec)
+		service.scheduleNonStreamingExecDeadline(stream.RequestID, pendingExec)
 		removePendingExec := func() {
 			stream.mu.Lock()
 			delete(stream.PendingExecs, pendingExec.ExecID)

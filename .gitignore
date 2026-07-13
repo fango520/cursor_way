@@ -1,7 +1,9 @@
 claude-server.tar
 dist
 .task
+.tmp/
 bin
+*.syso
 logs/
 gen/
 logs.zip

@@ -968,6 +968,7 @@ func (bridge *Bridge) openMcp(toolCall runtimecore.ToolInvocation) (*agentv1.Age
 		ToolCallID:  toolCall.CallID,
 		ExecKind:    "mcp",
 		StreamState: "opened",
+		OpenedAt:    time.Now().UTC(),
 	}, nil
 }
 
@@ -1001,6 +1002,7 @@ func (bridge *Bridge) openListMcpResources(toolCall runtimecore.ToolInvocation) 
 		ToolCallID:  toolCall.CallID,
 		ExecKind:    "list_mcp_resources",
 		StreamState: "opened",
+		OpenedAt:    time.Now().UTC(),
 	}, nil
 }
 
@@ -1038,6 +1040,7 @@ func (bridge *Bridge) openReadMcpResource(toolCall runtimecore.ToolInvocation) (
 		ToolCallID:  toolCall.CallID,
 		ExecKind:    "read_mcp_resource",
 		StreamState: "opened",
+		OpenedAt:    time.Now().UTC(),
 	}, nil
 }
 

@@ -66,6 +66,12 @@ export function getProxyState() {
   return withApiLogging("GetState", undefined, () => GetState());
 }
 
+export function getAgentRunModeStatus() {
+  return withApiLogging("GetAgentRunModeStatus", undefined, () =>
+    Call.ByName(`${PROXY_SERVICE_NAME}.GetAgentRunModeStatus`),
+  );
+}
+
 export function getHomeMetricsSummary() {
   return withApiLogging("GetHomeMetricsSummary", undefined, () => GetHomeMetricsSummary());
 }

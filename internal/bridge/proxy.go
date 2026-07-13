@@ -4,6 +4,7 @@ import (
 	serverconfig "cursor/internal/backend/server/config"
 	"cursor/internal/certs"
 	"cursor/internal/client"
+	"cursor/internal/cursor"
 	"cursor/internal/mitm"
 	"runtime"
 )
@@ -23,6 +24,9 @@ type ModelAdapterTestResult = client.ModelAdapterTestResult
 
 // ModelAdapterTestResultsPayload 定义测速结果事件载荷。
 type ModelAdapterTestResultsPayload = client.ModelAdapterTestResultsPayload
+
+// AgentRunModeStatus 定义 Cursor Agent Run Mode 检测结果。
+type AgentRunModeStatus = cursor.AgentRunModeStatus
 
 // LicenseActionRequest 定义了当前模块中的 LicenseActionRequest 类型。
 type LicenseActionRequest = client.LicenseActionRequest
@@ -134,6 +138,11 @@ func (s *ProxyService) ApplyCursorSettings() error {
 // ClearCursorSettings 用于处理与 ClearCursorSettings 相关的逻辑。
 func (s *ProxyService) ClearCursorSettings() error {
 	return s.core.ClearCursorSettings()
+}
+
+// GetAgentRunModeStatus 用于检测 Cursor Agent Run Mode 是否适合本地 MCP/终端执行。
+func (s *ProxyService) GetAgentRunModeStatus() AgentRunModeStatus {
+	return cursor.DetectAgentRunModeStatus()
 }
 
 // ShutdownForQuit 用于处理与 ShutdownForQuit 相关的逻辑。

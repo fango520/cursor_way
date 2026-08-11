@@ -27,6 +27,8 @@ const (
 	cursorStateLinuxRelativePath   = ".config/Cursor/User/globalStorage/state.vscdb"
 	cursorStateStatsigBootstrapKey = "workbench.experiments.statsigBootstrap"
 	cursorStateSandboxAutoRunKey   = "cursor/sandboxAutoRunSettingEnabled"
+	cursorStateApplicationUserKey  = "src.vs.platform.reactivestorage.browser.reactiveStorageServiceImpl.persistentStorage.applicationUser"
+	cursorStateRunEverythingKey    = "composerState.yoloEnableRunEverything"
 )
 
 var cursorStateDisabledStatsigGates = []string{
@@ -255,23 +257,38 @@ type cursorAgentExecLogSnapshot struct {
 // modifying Cursor. On Windows, Run Everything maps to insecure_none in logs.
 func DetectAgentRunModeStatus() AgentRunModeStatus {
 	status := AgentRunModeStatus{OS: runtime.GOOS}
+	explicitSettingKnown := false
 	stateDBPath, err := resolveCursorStateDBPath()
 	if err == nil {
 		status.StateDBPath = stateDBPath
-		if enabled, ok, readErr := readCursorSandboxAutoRunSetting(stateDBPath); readErr == nil {
-			status.SandboxAutoRunSettingKnown = ok
+		// Current Cursor versions persist Run Mode in the dedicated sandbox key.
+		// The older composerState.yoloEnableRunEverything field may remain stale
+		// after the UI has already been changed, so it is only a compatibility fallback.
+		if enabled, ok, readErr := readCursorSandboxAutoRunSetting(stateDBPath); readErr == nil && ok {
+			explicitSettingKnown = true
+			status.SandboxAutoRunSettingKnown = true
 			status.SandboxAutoRunSettingEnabled = enabled
-			if ok {
-				status.Detected = true
-				status.Source = cursorStateSandboxAutoRunKey
-				if enabled {
-					status.RunMode = "protected"
-				} else {
-					status.RunMode = "run_everything"
-					status.RunEverything = true
-				}
+			status.Detected = true
+			status.Source = cursorStateSandboxAutoRunKey
+			if enabled {
+				status.RunMode = "protected"
+			} else {
+				status.RunMode = "run_everything"
+				status.RunEverything = true
 			}
-		} else {
+		} else if readErr != nil {
+			status.Error = readErr.Error()
+		} else if runEverything, ok, readErr := readCursorRunEverythingSetting(stateDBPath); readErr == nil && ok {
+			explicitSettingKnown = true
+			status.Detected = true
+			status.Source = cursorStateRunEverythingKey
+			status.RunEverything = runEverything
+			if runEverything {
+				status.RunMode = "run_everything"
+			} else {
+				status.RunMode = "protected"
+			}
+		} else if readErr != nil {
 			status.Error = readErr.Error()
 		}
 	} else {
@@ -279,7 +296,7 @@ func DetectAgentRunModeStatus() AgentRunModeStatus {
 	}
 
 	logSnapshot := readRecentCursorAgentExecLogs()
-	if logSnapshot.ApprovalMode != "" || logSnapshot.UserConfiguredPolicyType != "" {
+	if !explicitSettingKnown && (logSnapshot.ApprovalMode != "" || logSnapshot.UserConfiguredPolicyType != "") {
 		status.Detected = true
 		status.Source = appendStatusSource(status.Source, "agent_exec_log")
 		status.ApprovalMode = logSnapshot.ApprovalMode
@@ -307,6 +324,41 @@ func DetectAgentRunModeStatus() AgentRunModeStatus {
 		status.Warning = "Cursor Agent Run Mode 当前不是 Run Everything，Windows 下可能阻塞 MCP/终端执行。请到 Cursor Settings -> Agent -> Run Mode 选择 Run Everything。"
 	}
 	return status
+}
+
+func readCursorRunEverythingSetting(path string) (bool, bool, error) {
+	db, err := sql.Open("sqlite", path+"?mode=ro")
+	if err != nil {
+		return false, false, err
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+
+	ctx := context.Background()
+	if _, err := db.ExecContext(ctx, fmt.Sprintf("PRAGMA busy_timeout = %d", cursorStateSQLiteBusyTimeoutMS)); err != nil {
+		return false, false, err
+	}
+	var raw []byte
+	err = db.QueryRowContext(ctx, "SELECT value FROM ItemTable WHERE key = ?", cursorStateApplicationUserKey).Scan(&raw)
+	if err == sql.ErrNoRows {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	var payload struct {
+		ComposerState struct {
+			RunEverything *bool `json:"yoloEnableRunEverything"`
+		} `json:"composerState"`
+	}
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return false, false, fmt.Errorf("解析 Cursor Run Mode 状态失败: %w", err)
+	}
+	if payload.ComposerState.RunEverything == nil {
+		return false, false, nil
+	}
+	return *payload.ComposerState.RunEverything, true, nil
 }
 
 func readCursorSandboxAutoRunSetting(path string) (bool, bool, error) {

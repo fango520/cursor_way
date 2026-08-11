@@ -1,6 +1,11 @@
 package bridge
 
-import "github.com/pkg/browser"
+import (
+	"fmt"
+	"net/url"
+
+	"github.com/pkg/browser"
+)
 
 const footerAuthorHomeURL = "https://space.bilibili.com/311706663/upload/video"
 
@@ -28,5 +33,8 @@ func (s *WindowService) GetFooterAuthorInfo() FooterAuthorInfo {
 
 // OpenFooterAuthorHome 打开作者主页。
 func (s *WindowService) OpenFooterAuthorHome() error {
+	if _, err := url.ParseRequestURI(footerAuthorHomeURL); err != nil {
+		return fmt.Errorf("作者主页地址无效: %w", err)
+	}
 	return browser.OpenURL(footerAuthorHomeURL)
 }

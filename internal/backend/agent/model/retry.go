@@ -3,7 +3,11 @@ package modeladapter
 
 import (
 	"context"
+	"errors"
 	"net/http"
+
+	"cursor/internal/neterrors"
+	"cursor/internal/netproxy"
 )
 
 // DoProviderRequestWithRetry 保留旧入口名；本地模式不在服务端重试 provider 请求。
@@ -27,18 +31,21 @@ func doProviderRequestWithRetry(
 	buildRequest func(context.Context) (*http.Request, error),
 ) (*http.Response, error) {
 	if client == nil {
-		client = http.DefaultClient
+		client = netproxy.NewHTTPClient(0)
 	}
 	httpReq, err := buildRequest(ctx)
 	if err != nil {
-		return nil, err
+		return nil, errors.New("模型请求构造失败：模型服务地址或请求参数无效。")
 	}
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		if resp != nil && resp.Body != nil {
 			_ = resp.Body.Close()
 		}
-		return nil, err
+		if message := neterrors.ServiceTransportMessage(neterrors.ModelService, err); message != "" {
+			return nil, errors.New(message)
+		}
+		return nil, errors.New("模型服务请求失败：未收到有效响应，请检查网络后重试。")
 	}
 	return resp, nil
 }

@@ -534,7 +534,7 @@ onMounted(async () => {
         </label>
 
         <ModelAdapterTestCard
-          :result="localTestFailure ? { status: 'error', error: '测试失败', summaryText: '测试失败', rawResponse: modelTestSummary } : activeModelTestResult"
+          :result="localTestFailure ? { status: 'error', error: modelTestSummary, summaryText: modelTestSummary, rawResponse: modelTestSummary } : activeModelTestResult"
           :stale="modelTestResultStale"
           :show-metrics="true"
         />

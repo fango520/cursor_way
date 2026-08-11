@@ -19,7 +19,9 @@ const routeModeOptions = ROUTE_MODE_OPTIONS;
 async function showActionError(title, error) {
   await showModal({
     title,
-    content: String(error || "服务错误").trim() || "服务错误",
+    content: toUserError(error),
+    tone: "error",
+    showCancel: false,
   });
 }
 
@@ -30,8 +32,10 @@ async function handleSaveConfig() {
     return;
   }
   await showModal({
-    title: "提示",
+    title: "保存成功",
     content: "本地配置已保存",
+    tone: "success",
+    showCancel: false,
   });
 }
 
@@ -55,7 +59,7 @@ onMounted(async () => {
         <div>
           <h2 class="text-base font-medium text-white">本地配置</h2>
           <div class="text-sm text-[#a3a3a3]">
-            可配置运行模式和模型渠道；运行日志位于 <code>~/.cursor-local-assistant-v2/logs/</code>
+            可配置运行模式和模型渠道；运行日志位于 <code>~/.cursor-way/logs/</code>
           </div>
         </div>
         <Button variant="primary" :disabled="appState.configSaving" @click="handleSaveConfig">

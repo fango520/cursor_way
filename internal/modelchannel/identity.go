@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	"cursor/internal/netpolicy"
 )
 
 const ChannelIDHexLength = 16
@@ -33,6 +35,9 @@ func NormalizeBaseURL(raw string) (string, error) {
 	}
 	parsed.Scheme = strings.ToLower(strings.TrimSpace(parsed.Scheme))
 	parsed.Host = strings.ToLower(strings.TrimSpace(parsed.Host))
+	if !netpolicy.IsAllowedModelURL(parsed) {
+		return "", fmt.Errorf("模型服务地址不在允许范围内，请使用授权下发的地址、Cursor 官方地址或本机地址")
+	}
 	normalized := strings.TrimRight(parsed.String(), "/")
 	if normalized == "" {
 		normalized = parsed.String()

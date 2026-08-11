@@ -22,10 +22,11 @@ type Totals struct {
 }
 
 func cacheHitRateFromTotals(totals Totals) *float64 {
-	inputCacheTokensTotal := totals.CacheReadTokens + totals.InputTokens
-	if inputCacheTokensTotal <= 0 {
+	cacheTokensTotal := totals.CacheReadTokens + totals.CacheWriteTokens
+	promptTokensTotal := cacheTokensTotal + totals.InputTokens
+	if promptTokensTotal <= 0 {
 		return nil
 	}
-	value := float64(totals.CacheReadTokens) / float64(inputCacheTokensTotal)
+	value := float64(cacheTokensTotal) / float64(promptTokensTotal)
 	return &value
 }

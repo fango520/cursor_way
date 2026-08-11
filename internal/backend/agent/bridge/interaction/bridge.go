@@ -23,6 +23,7 @@ import (
 
 	"cursor/gen/agentv1"
 	"cursor/internal/backend/agent/core"
+	"cursor/internal/netpolicy"
 	"cursor/internal/netproxy"
 )
 
@@ -780,6 +781,9 @@ func validateWebFetchURL(rawURL string) (*neturl.URL, error) {
 	host := strings.TrimSpace(parsedURL.Hostname())
 	if host == "" {
 		return nil, fmt.Errorf("web fetch url host is required")
+	}
+	if !netpolicy.IsAllowedExternalURL(parsedURL) {
+		return nil, fmt.Errorf("web fetch host is not in the external network allowlist")
 	}
 	if isBlockedWebFetchHost(host) {
 		return nil, fmt.Errorf("web fetch host is not public-web accessible")

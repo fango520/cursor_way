@@ -28,6 +28,12 @@ type ModelAdapterTestResultsPayload = client.ModelAdapterTestResultsPayload
 // AgentRunModeStatus 定义 Cursor Agent Run Mode 检测结果。
 type AgentRunModeStatus = cursor.AgentRunModeStatus
 
+// NetworkDiagnosticResult 定义网络检测工具的整体结果。
+type NetworkDiagnosticResult = client.NetworkDiagnosticResult
+
+// NetworkDiagnosticItem 定义单项网络检测结果。
+type NetworkDiagnosticItem = client.NetworkDiagnosticItem
+
 // LicenseActionRequest 定义了当前模块中的 LicenseActionRequest 类型。
 type LicenseActionRequest = client.LicenseActionRequest
 
@@ -37,6 +43,12 @@ type LicenseSwitchDeviceRequest = client.LicenseSwitchDeviceRequest
 // LicenseAPIResult 定义了当前模块中的 LicenseAPIResult 类型。
 type LicenseAPIResult = client.LicenseAPIResult
 
+// LicenseSyncRequest 定义授权同步请求。
+type LicenseSyncRequest = client.LicenseSyncRequest
+
+// LicenseModelGroupSelectRequest 定义授权模型分组切换请求。
+type LicenseModelGroupSelectRequest = client.LicenseModelGroupSelectRequest
+
 // UsageRecordsRequest 定义了当前模块中的 UsageRecordsRequest 类型。
 type UsageRecordsRequest = client.UsageRecordsRequest
 
@@ -45,6 +57,9 @@ type UsageRecord = client.UsageRecord
 
 // UsageRecordsData 定义了当前模块中的 UsageRecordsData 类型。
 type UsageRecordsData = client.UsageRecordsData
+
+// UsageRecordsSummary 定义远程授权使用汇总。
+type UsageRecordsSummary = client.UsageRecordsSummary
 
 // UsageRecordsResult 定义了当前模块中的 UsageRecordsResult 类型。
 type UsageRecordsResult = client.UsageRecordsResult
@@ -115,6 +130,26 @@ func (s *ProxyService) ActivateLicense(req LicenseActionRequest) (LicenseAPIResu
 	return s.core.ActivateLicense(req)
 }
 
+// DeactivateLicense clears the local authorization token and model adapters.
+func (s *ProxyService) DeactivateLicense() (LicenseAPIResult, error) {
+	return s.core.DeactivateLicense()
+}
+
+// UnbindLicenseDevice clears the current card's remote device binding.
+func (s *ProxyService) UnbindLicenseDevice(req LicenseActionRequest) (LicenseAPIResult, error) {
+	return s.core.UnbindLicenseDevice(req)
+}
+
+// SyncLicense 用于同步授权状态、用量和远程模型配置。
+func (s *ProxyService) SyncLicense(req LicenseSyncRequest) (LicenseAPIResult, error) {
+	return s.core.SyncLicense(req)
+}
+
+// SelectLicenseModelGroup 用于切换授权模型分组。
+func (s *ProxyService) SelectLicenseModelGroup(req LicenseModelGroupSelectRequest) (LicenseAPIResult, error) {
+	return s.core.SelectLicenseModelGroup(req)
+}
+
 // BindLicenseDevice 用于处理与 BindLicenseDevice 相关的逻辑。
 func (s *ProxyService) BindLicenseDevice(req LicenseActionRequest) (LicenseAPIResult, error) {
 	return s.core.BindLicenseDevice(req)
@@ -130,6 +165,11 @@ func (s *ProxyService) QueryUsageRecords(req UsageRecordsRequest) (UsageRecordsR
 	return s.core.QueryUsageRecords(req)
 }
 
+// EnsureUsageCacheForCurrentLicense 确保当前授权的本地 usage 缓存已经准备好。
+func (s *ProxyService) EnsureUsageCacheForCurrentLicense() error {
+	return s.core.EnsureUsageCacheForCurrentLicense()
+}
+
 // ApplyCursorSettings 用于处理与 ApplyCursorSettings 相关的逻辑。
 func (s *ProxyService) ApplyCursorSettings() error {
 	return s.core.ApplyCursorSettings()
@@ -143,6 +183,11 @@ func (s *ProxyService) ClearCursorSettings() error {
 // GetAgentRunModeStatus 用于检测 Cursor Agent Run Mode 是否适合本地 MCP/终端执行。
 func (s *ProxyService) GetAgentRunModeStatus() AgentRunModeStatus {
 	return cursor.DetectAgentRunModeStatus()
+}
+
+// RunNetworkDiagnostics 用于执行常见网络问题检测。
+func (s *ProxyService) RunNetworkDiagnostics() (NetworkDiagnosticResult, error) {
+	return s.core.RunNetworkDiagnostics()
 }
 
 // ShutdownForQuit 用于处理与 ShutdownForQuit 相关的逻辑。

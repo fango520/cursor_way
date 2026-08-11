@@ -1,19 +1,22 @@
 import { computed, reactive, watchSyncEffect } from "vue";
 import { Events } from "@wailsio/runtime";
-import dayjs from "dayjs";
 import {
-  checkForUpdates,
+  activateLicense as activateLicenseAPI,
+  deactivateLicense as deactivateLicenseAPI,
+  unbindLicenseDevice as unbindLicenseDeviceAPI,
   getAppVersion,
-  getHomeMetricsSummary,
   getModelAdapterTestResults,
-  installReadyUpdate,
   getProxyState,
+  openExternalURL,
   openConfigWindow as openConfig,
   loadUserConfig,
   openLogsDirectory,
   openModelConfig,
   openModelEditor,
+  queryUsageRecords,
   saveUserConfig,
+  selectLicenseModelGroup as selectLicenseModelGroupAPI,
+  syncLicense as syncLicenseAPI,
   startProxyService,
   stopProxyService,
   testModelAdapter,
@@ -21,6 +24,7 @@ import {
 
 const APP_STATE_STORAGE_KEY = "cursor-client:runtime-state:v2";
 const GENERIC_SERVICE_ERROR = "服务错误";
+const LICENSE_QUOTA_EXCEEDED_MESSAGE = "卡密已超额，请重新购买新卡密";
 const SUPPORTED_MODEL_ADAPTER_TYPES = new Set(["openai", "anthropic"]);
 const SUPPORTED_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 const SUPPORTED_ANTHROPIC_THINKING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
@@ -39,10 +43,6 @@ const SUPPORTED_OPENAI_ENDPOINTS = new Set([OPENAI_ENDPOINT_RESPONSES, OPENAI_EN
 const SUPPORTED_ROUTE_MODES = new Set(["local", "upstream"]);
 const PROXY_STATE_EVENT = "proxy:state";
 const USER_CONFIG_CHANGED_EVENT = "user-config:changed";
-const UPDATE_STATE_EVENT = "update:state";
-const UPDATE_PROGRESS_EVENT = "update:progress";
-const UPDATE_READY_EVENT = "update:ready";
-const UPDATE_ERROR_EVENT = "update:error";
 const MODEL_ADAPTER_TEST_UPDATED_EVENT = "model-adapter-test:updated";
 const SUPPORTED_MODEL_ADAPTER_TEST_STATUSES = new Set(["idle", "running", "success", "error"]);
 const HOME_METRICS_MIN_LOADING_MS = 600;
@@ -54,15 +54,22 @@ export const ROUTE_MODE_OPTIONS = [
 
 function asString(value) {
   if (typeof value === "string") {
-    return value.trim();
+    const text = value.trim();
+    return isNilLikeString(text) ? "" : text;
   }
   if (value instanceof String) {
-    return value.toString().trim();
+    const text = value.toString().trim();
+    return isNilLikeString(text) ? "" : text;
   }
   if (typeof value === "number" || typeof value === "boolean") {
     return String(value);
   }
   return "";
+}
+
+function isNilLikeString(value) {
+  const text = String(value ?? "").trim().toLowerCase();
+  return text === "<nil>" || text === "null" || text === "undefined";
 }
 
 function asBoolean(value, fallback = false) {
@@ -112,18 +119,6 @@ function asNumber(value, fallback = 0) {
   }
   const parsed = Number(text);
   return Number.isFinite(parsed) ? parsed : fallback;
-}
-
-function formatReleaseDate(value) {
-  const text = asString(value);
-  if (!text) {
-    return "未知";
-  }
-  const parsed = dayjs(text);
-  if (!parsed.isValid()) {
-    return text;
-  }
-  return parsed.format("YYYY-MM-DD HH:mm");
 }
 
 function normalizeRouteMode(value, fallback = "local") {
@@ -220,7 +215,7 @@ export function formatModelAdapterTestSummary(source) {
     return "";
   }
   const roundedTPS = Math.max(0, Math.round(asNumber(result.tokensPerSecond)));
-  return `${roundedTPS} t/s | 首字 ${formatDuration(result.firstTextTokenMS)}`;
+  return `${roundedTPS} t/s | 首字响应 ${formatDuration(result.firstTextTokenMS)}`;
 }
 
 function normalizeModelAdapterTestResult(source) {
@@ -235,9 +230,9 @@ function normalizeModelAdapterTestResult(source) {
     totalDurationMS: Math.max(0, Math.round(asNumber(raw.totalDurationMS))),
     outputTokens: Math.max(0, Math.round(asNumber(raw.outputTokens))),
     tokensEstimated: asBoolean(raw.tokensEstimated),
-    summaryText: asString(raw.summaryText),
-    error: asString(raw.error),
-    rawResponse: asString(raw.rawResponse),
+    summaryText: classifyNetworkError(raw.summaryText),
+    error: classifyNetworkError(raw.error),
+    rawResponse: classifyNetworkError(raw.rawResponse),
     testedAt: asString(raw.testedAt),
   };
   if (!normalized.summaryText) {
@@ -267,6 +262,7 @@ export function createEmptyModelAdapter() {
     apiKey: "",
     tooltipData: "备注",
     modelID: "",
+    multiplier: 1,
     reasoningEffort: "medium",
     openAIEndpoint: OPENAI_ENDPOINT_RESPONSES,
     openAIExtraParamsEnabled: false,
@@ -374,6 +370,7 @@ export function normalizeModelAdapter(source) {
     apiKey: asString(raw.apiKey || raw.key),
     tooltipData: asString(raw.tooltipData),
     modelID: asString(raw.modelID),
+    multiplier: Math.max(0, asNumber(raw.multiplier, 1)) || 1,
     reasoningEffort: SUPPORTED_REASONING_EFFORTS.has(normalizedReasoningEffort)
       ? normalizedReasoningEffort
       : "medium",
@@ -498,6 +495,7 @@ function delay(ms) {
 
 function createEmptyHomeMetrics() {
   return {
+    providerCallsTotal: 0,
     turnsTotal: 0,
     validTurnsTotal: 0,
     invalidTurnsTotal: 0,
@@ -558,15 +556,27 @@ function asNullableRate(value) {
 
 function normalizeHomeMetrics(source) {
   const raw = source && typeof source === "object" ? source : {};
-  const providerCallsTotal = asPositiveInteger(raw.providerCallsTotal ?? raw.turnsTotal);
+  const providerCallsTotal = asPositiveInteger(raw.providerCallsTotal ?? raw.provider_calls_total);
+  const turnsTotal = asPositiveInteger(raw.turnsTotal ?? raw.turns_total);
+  const inputTokens = asPositiveInteger(raw.inputTokens ?? raw.input_tokens);
+  const outputTokens = asPositiveInteger(raw.outputTokens ?? raw.output_tokens);
+  const cacheReadTokens = asPositiveInteger(raw.cacheReadTokens ?? raw.cache_read_tokens);
+  const cacheWriteTokens = asPositiveInteger(raw.cacheWriteTokens ?? raw.cache_write_tokens);
+  const requestTokensTotal = asPositiveInteger(raw.requestTokensTotal ?? raw.totalTokens ?? raw.total_tokens);
+  const promptTokensTotal = asPositiveInteger(
+    raw.promptTokensTotal
+    ?? (inputTokens + cacheReadTokens + cacheWriteTokens),
+  );
   return {
-    turnsTotal: providerCallsTotal,
-    validTurnsTotal: providerCallsTotal,
-    invalidTurnsTotal: 0,
-    requestTokensTotal: asPositiveInteger(raw.requestTokensTotal),
-    promptTokensTotal: asPositiveInteger(raw.promptTokensTotal),
-    cacheReadTokens: asPositiveInteger(raw.cacheReadTokens),
-    cacheWriteTokens: asPositiveInteger(raw.cacheWriteTokens),
+    providerCallsTotal,
+    turnsTotal: turnsTotal || providerCallsTotal,
+    validTurnsTotal: asPositiveInteger(raw.validTurnsTotal ?? raw.valid_turns_total),
+    invalidTurnsTotal: asPositiveInteger(raw.invalidTurnsTotal ?? raw.invalid_turns_total),
+    requestTokensTotal,
+    promptTokensTotal,
+    outputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
     cacheHitRate: asNullableRate(raw.cacheHitRate),
   };
 }
@@ -574,6 +584,219 @@ function normalizeHomeMetrics(source) {
 function applyHomeMetrics(raw) {
   appState.homeMetrics = normalizeHomeMetrics(raw);
   appState.homeMetricsError = "";
+}
+
+function normalizeLicenseUsage(source) {
+  const raw = source && typeof source === "object" ? source : {};
+  const totalAmount = Math.max(0, asNumber(raw.total_amount ?? raw.totalAmount, 0));
+  const usedAmount = Math.max(0, asNumber(raw.used_amount ?? raw.usedAmount, 0));
+  const remainingAmount = Math.max(0, asNumber(raw.remaining_amount ?? raw.remainingAmount, Math.max(0, totalAmount - usedAmount)));
+  const usagePercent = Math.max(0, asNumber(raw.usage_percent ?? raw.usagePercent, totalAmount > 0 ? (usedAmount / totalAmount) * 100 : 0));
+  return {
+    totalAmount,
+    usedAmount,
+    remainingAmount,
+    usagePercent,
+  };
+}
+
+function normalizeLicenseAgent(source) {
+  const raw = source && typeof source === "object" ? source : {};
+  return {
+    id: Math.max(0, asNumber(raw.id ?? raw.agent_id)),
+    username: asString(raw.username),
+    realName: asString(raw.real_name ?? raw.realName),
+    helpUrl: asString(raw.help_url ?? raw.helpUrl),
+    purchaseUrl: asString(raw.purchase_url ?? raw.purchaseUrl),
+    announcement: asString(raw.announcement),
+    afterSaleDetail: asString(raw.after_sale_detail ?? raw.afterSaleDetail),
+  };
+}
+
+function normalizeNotice(source, fallbackContent = "") {
+  const raw = source && typeof source === "object" ? source : {};
+  return {
+    title: asString(raw.title) || "今日公告",
+    content: asString(raw.content) || asString(fallbackContent) || "暂无公告",
+  };
+}
+
+function normalizeLicenseModelGroups(source) {
+  const groups = Array.isArray(source) ? source : [];
+  return groups
+    .map((group, index) => {
+      const groupID = asString(group.group_id ?? group.groupId);
+      const provider = asString(group.provider);
+      const groupName = asString(group.group_name ?? group.groupName) || groupID || `模型分组 ${index + 1}`;
+      const label = asString(group.label) || (provider ? `${groupName} / ${provider}` : groupName);
+      return {
+        groupID,
+        groupName,
+        provider,
+        label,
+        modelCount: Math.max(0, asNumber(group.model_count ?? group.modelCount, 0)),
+      };
+    })
+    .filter((group) => group.groupID);
+}
+
+function parseComparableVersion(value) {
+  const match = asString(value).replace(/^v/i, "").match(/^(\d+(?:\.\d+)*)(?:[-+].*)?$/);
+  if (!match) {
+    return [];
+  }
+  return match[1].split(".").map((part) => Number(part));
+}
+
+function isRemoteVersionNewer(latestVersion, currentVersion) {
+  const latest = parseComparableVersion(latestVersion);
+  const current = parseComparableVersion(currentVersion);
+  if (latest.length === 0 || current.length === 0) {
+    return false;
+  }
+  const count = Math.max(latest.length, current.length);
+  for (let index = 0; index < count; index += 1) {
+    const difference = (latest[index] || 0) - (current[index] || 0);
+    if (difference !== 0) {
+      return difference > 0;
+    }
+  }
+  return false;
+}
+
+function applyRemoteVersionData(data) {
+  const latestVersion = asString(data.latest_version ?? data.latestVersion);
+  appState.latestVersion = latestVersion;
+  appState.updateDownloadURL = asString(data.download_url ?? data.downloadUrl);
+  appState.updateAvailable = isRemoteVersionNewer(latestVersion, appState.appVersion);
+  appState.forceUpdateRequired = appState.updateAvailable && asBoolean(data.force_update ?? data.forceUpdate);
+  appState.updateDownloadError = "";
+}
+
+function applyLicenseData(source) {
+  const data = source && typeof source === "object" ? source : {};
+  const previousToken = appState.licenseToken;
+  const nextToken = asString(data.license_token ?? data.licenseToken);
+  const hasLicenseCode = Object.prototype.hasOwnProperty.call(data, "license_code")
+    || Object.prototype.hasOwnProperty.call(data, "licenseCode");
+  const hasMaskedCode = Object.prototype.hasOwnProperty.call(data, "license_code_masked")
+    || Object.prototype.hasOwnProperty.call(data, "licenseCodeMasked");
+  appState.licenseStatus = asString(data.status) || appState.licenseStatus;
+  appState.licenseToken = nextToken || appState.licenseToken;
+  if (hasLicenseCode) {
+    appState.licenseCode = asString(data.license_code ?? data.licenseCode);
+  } else if (nextToken && nextToken !== previousToken) {
+    appState.licenseCode = "";
+  }
+  if (hasMaskedCode) {
+    appState.licenseCodeMasked = asString(data.license_code_masked ?? data.licenseCodeMasked);
+  } else if (nextToken && nextToken !== previousToken) {
+    appState.licenseCodeMasked = "";
+  }
+  appState.licenseExpiresAt = asString(data.expires_at ?? data.expiresAt) || appState.licenseExpiresAt;
+  appState.licenseServerTime = asString(data.server_time ?? data.serverTime) || appState.licenseServerTime;
+  appState.licensePollIntervalSeconds = Math.max(60, asNumber(data.poll_interval_seconds ?? data.pollIntervalSeconds, appState.licensePollIntervalSeconds || 180));
+  applyRemoteVersionData(data);
+  appState.licenseUsage = normalizeLicenseUsage(data.usage);
+  appState.licenseAgent = normalizeLicenseAgent(data.agent);
+  appState.licenseNotice = normalizeNotice(data.notice, appState.licenseAgent.announcement);
+  appState.licenseModelGroups = normalizeLicenseModelGroups(data.model_groups ?? data.modelGroups);
+  appState.selectedLicenseModelGroupID = asString(data.selected_model_group_id ?? data.selectedModelGroupID) || appState.selectedLicenseModelGroupID;
+  if (!appState.selectedLicenseModelGroupID && appState.licenseModelGroups.length > 0) {
+    appState.selectedLicenseModelGroupID = appState.licenseModelGroups[0].groupID;
+  }
+  appState.licenseLastSyncAt = new Date().toISOString();
+  appState.licenseLastError = "";
+}
+
+function normalizeRemoteUsageSummary(source) {
+  const raw = source && typeof source === "object" ? source : {};
+  return {
+    available: asBoolean(raw.available),
+    requestCount: Math.max(0, asNumber(raw.requestCount ?? raw.request_count)),
+    inputTokens: Math.max(0, asNumber(raw.inputTokens ?? raw.input_tokens)),
+    outputTokens: Math.max(0, asNumber(raw.outputTokens ?? raw.output_tokens)),
+    cacheReadTokens: Math.max(0, asNumber(raw.cacheReadTokens ?? raw.cache_read_tokens)),
+    cacheWriteTokens: Math.max(0, asNumber(raw.cacheWriteTokens ?? raw.cache_write_tokens)),
+    totalTokens: Math.max(0, asNumber(raw.totalTokens ?? raw.total_tokens)),
+    cacheHitRate: Math.max(0, Math.min(100, asNumber(raw.cacheHitRate ?? raw.cache_hit_rate))),
+    totalCost: Math.max(0, asNumber(raw.totalCost ?? raw.total_cost)),
+  };
+}
+
+async function syncRemoteUsageSummary() {
+  if (!appState.licenseToken || !["active", "quota_exceeded"].includes(appState.licenseStatus)) {
+    appState.remoteUsageSummary = normalizeRemoteUsageSummary(null);
+    return;
+  }
+  try {
+    const result = await queryUsageRecords({ page: 1, pageSize: 1 });
+    appState.remoteUsageSummary = normalizeRemoteUsageSummary(result?.data?.summary);
+  } catch (_error) {
+    appState.remoteUsageSummary = normalizeRemoteUsageSummary(null);
+  }
+}
+
+function isInvalidLicenseTokenError(error) {
+  return toUserError(error).includes("license_token 无效");
+}
+
+function isMissingLicenseTokenError(error) {
+  return toUserError(error).includes("请先激活授权");
+}
+
+function isLicenseQuotaExceededError(error) {
+  const message = toUserError(error);
+  return message.includes(LICENSE_QUOTA_EXCEEDED_MESSAGE)
+    || message.includes("卡密已超额")
+    || message.includes("1011");
+}
+
+function isLicenseUnavailableError(message) {
+  const text = asString(message);
+  return ["卡密已被禁用", "卡密已过期", "卡密无效", "授权已过期", "设备不匹配", "激活码当前未登录"].some((item) => text.includes(item));
+}
+
+function resetLicenseState(errorMessage = "", status = "") {
+  appState.licenseStatus = asString(status);
+  appState.licenseToken = "";
+  appState.licenseCode = "";
+  appState.licenseCodeMasked = "";
+  appState.licenseExpiresAt = "";
+  appState.licenseServerTime = "";
+  appState.licensePollIntervalSeconds = 180;
+  appState.licenseUsage = normalizeLicenseUsage(null);
+  appState.licenseAgent = normalizeLicenseAgent(null);
+  appState.licenseNotice = normalizeNotice(null);
+  appState.licenseModelGroups = [];
+  appState.selectedLicenseModelGroupID = "";
+  appState.licenseLastSyncAt = "";
+  appState.licenseLastError = classifyNetworkError(errorMessage);
+  appState.modelAdapters = [];
+  appState.remoteUsageSummary = normalizeRemoteUsageSummary(null);
+  appState.latestVersion = "";
+  appState.updateDownloadURL = "";
+  appState.updateAvailable = false;
+  appState.forceUpdateRequired = false;
+  appState.updateDownloadError = "";
+}
+
+function markLicenseQuotaExceeded(errorMessage = LICENSE_QUOTA_EXCEEDED_MESSAGE) {
+  appState.licenseStatus = "quota_exceeded";
+  appState.licenseToken = appState.licenseToken || "v2-managed";
+  appState.licenseLastError = classifyNetworkError(errorMessage);
+}
+
+async function stopRunningServiceAfterLicenseFailure() {
+  if (!appState.serviceRunning && !appState.backendRunning && !appState.proxyRunning) {
+    return;
+  }
+  try {
+    const state = await stopProxyService();
+    applyProxyState(state);
+  } catch (_stopError) {
+    // Preserve the authorization error even if local service cleanup fails.
+  }
 }
 
 function buildConfigPayload(source = appState) {
@@ -649,7 +872,7 @@ function applyProxyState(raw) {
   appState.backendRunning = asBoolean(state.backendRunning);
   appState.proxyRunning = asBoolean(state.proxyRunning ?? state.running);
   appState.serviceRunning = appState.proxyRunning;
-  appState.serviceLastError = asString(state.lastError);
+  appState.serviceLastError = classifyNetworkError(state.lastError);
   appState.backendListenAddr = asString(state.backendListenAddr);
   appState.proxyListenAddr = asString(state.proxyListenAddr || state.listenAddr);
   appState.serviceListenAddr = appState.proxyListenAddr;
@@ -697,128 +920,125 @@ function handleModelAdapterTestUpdatedEvent(event) {
   void refreshModelAdapterTestResults().catch(() => {});
 }
 
-function normalizeUpdateState(value) {
-  const text = asString(value).toLowerCase();
-  if (["idle", "checking", "downloading", "ready", "installing", "error"].includes(text)) {
-    return text;
+function extractErrorMessage(error, depth = 0) {
+  if (depth > 5 || error == null) {
+    return "";
   }
-  return "idle";
-}
-
-function applyUpdateSnapshot(raw) {
-  const data = raw && typeof raw === "object" ? raw : {};
-  const nextState = normalizeUpdateState(data.state ?? appState.updateState);
-  appState.updateState = nextState;
-
-  const version = asString(data.version);
-  if (version) {
-    appState.updateVersion = version;
-  } else if (nextState === "idle") {
-    appState.updateVersion = "";
-  }
-
-  const releaseDate = asString(data.releaseDate);
-  if (releaseDate) {
-    appState.updateReleaseDate = releaseDate;
-  } else if (nextState === "idle") {
-    appState.updateReleaseDate = "";
-  }
-
-  if (typeof data.releaseNotes === "string") {
-    appState.updateReleaseNotes = data.releaseNotes.replace(/\r\n/g, "\n");
-  } else if (nextState === "idle") {
-    appState.updateReleaseNotes = "";
-  }
-
-  if (typeof data.error === "string") {
-    appState.updateError = data.error.trim();
-  } else if (nextState !== "error") {
-    appState.updateError = "";
-  }
-
-  if (typeof data.message === "string") {
-    appState.updateMessage = data.message.trim();
-  } else if (!data.prompt) {
-    appState.updateMessage = "";
-  }
-
-  if (typeof data.downloaded === "number") {
-    appState.updateProgressDownloaded = data.downloaded;
-  } else if (nextState !== "downloading") {
-    appState.updateProgressDownloaded = 0;
-  }
-
-  if (typeof data.total === "number") {
-    appState.updateProgressTotal = data.total;
-  } else if (nextState !== "downloading") {
-    appState.updateProgressTotal = 0;
-  }
-
-  if (typeof data.percentage === "number") {
-    appState.updateProgressPercent = Math.max(0, Math.min(100, data.percentage));
-  } else if (nextState !== "downloading") {
-    appState.updateProgressPercent = 0;
-  }
-}
-
-function openUpdatePrompt(kind, payload = {}) {
-  appState.updatePromptKind = asString(kind) || "idle";
-  appState.updatePromptVisible = true;
-  appState.updatePromptBusy = false;
-  if (typeof payload.message === "string") {
-    appState.updateMessage = payload.message.trim();
-  }
-  if (typeof payload.error === "string") {
-    appState.updateError = payload.error.trim();
-  }
-}
-
-function handleUpdateStateEvent(event) {
-  const data = event?.data && typeof event.data === "object" ? event.data : {};
-  applyUpdateSnapshot(data);
-  if (asBoolean(data.prompt)) {
-    openUpdatePrompt(asString(data.promptKind) || "idle", data);
-  }
-}
-
-function handleUpdateProgressEvent(event) {
-  const data = event?.data && typeof event.data === "object" ? event.data : {};
-  applyUpdateSnapshot({
-    ...data,
-    state: "downloading",
-  });
-}
-
-function handleUpdateReadyEvent(event) {
-  const data = event?.data && typeof event.data === "object" ? event.data : {};
-  applyUpdateSnapshot({
-    ...data,
-    state: "ready",
-  });
-  if (data.prompt !== false) {
-    openUpdatePrompt("ready", data);
-  }
-}
-
-function handleUpdateErrorEvent(event) {
-  const data = event?.data && typeof event.data === "object" ? event.data : {};
-  applyUpdateSnapshot({
-    ...data,
-    state: "error",
-  });
-  if (asBoolean(data.prompt)) {
-    openUpdatePrompt("error", data);
-  }
-}
-
-function extractErrorMessage(error) {
   if (typeof error === "string") {
-    return error.trim();
+    const text = error.trim();
+    if (!text) {
+      return "";
+    }
+    const candidates = [text];
+    const withoutPrefix = text.replace(/^(?:runtimeerror|error|exception)\s*:\s*/i, "").trim();
+    if (withoutPrefix !== text) {
+      candidates.push(withoutPrefix);
+    }
+    const objectStart = text.indexOf("{");
+    const objectEnd = text.lastIndexOf("}");
+    if (objectStart >= 0 && objectEnd > objectStart) {
+      candidates.push(text.slice(objectStart, objectEnd + 1));
+    }
+    for (const candidate of candidates) {
+      try {
+        const parsed = JSON.parse(candidate);
+        const nested = extractErrorMessage(parsed, depth + 1);
+        if (nested && nested !== candidate) {
+          return nested;
+        }
+      } catch (_error) {
+        // Keep trying candidates before falling back to plain text.
+      }
+    }
+    return withoutPrefix || text;
   }
-  if (error && typeof error === "object") {
-    return asString(error.message) || asString(error.error);
+  if (typeof error === "object") {
+    for (const key of ["message", "error", "detail", "msg"]) {
+      const message = extractErrorMessage(error[key], depth + 1);
+      if (message) {
+        return message;
+      }
+    }
+    return extractErrorMessage(error.cause, depth + 1);
   }
   return "";
+}
+
+function sanitizeServiceDetails(message) {
+  return asString(message)
+	.replace(/https?:\/\/cursor\.vei1\.com(?::\d+)?(?:\/[^\s，。；]*)?/gi, "授权服务")
+	.replace(/https?:\/\/api\.xai\.vin(?::\d+)?(?:\/[^\s，。；]*)?/gi, "模型服务")
+    .replace(/cursor\.vei1\.com/gi, "授权服务地址")
+	.replace(/api\.xai\.vin/gi, "模型服务地址")
+	.replace(/\s+(?:body|response_body|raw_response)\s*=.*$/i, "");
+}
+
+function classifyNetworkError(message) {
+  const text = sanitizeServiceDetails(message);
+  const lower = text.toLowerCase();
+  if (/^(?:授权服务|模型服务)?网络错误（/.test(text)) {
+    return text;
+  }
+	if (/响应签名|signature version|ed25519|request_id/.test(lower)) {
+		return "授权服务响应安全校验失败：响应未通过完整性校验。请检查代理、证书和系统时间。";
+	}
+	const statusMatch = lower.match(/(?:http\s*|status\s*[=:]\s*)(\d{3})/);
+	if (statusMatch) {
+		const status = Number(statusMatch[1]);
+		const service = text.includes("授权服务") ? "授权服务" : (text.includes("模型服务") ? "模型服务" : "远端服务");
+		if (status === 429) {
+			return `${service}请求过于频繁（HTTP 429）：请等待片刻后重试。`;
+		}
+		if (status === 502) {
+			return `${service}上游网关异常（HTTP 502）：请求未能正常转发，请稍后重试。`;
+		}
+		if (status === 503) {
+			return `${service}暂时不可用（HTTP 503）：服务可能正在维护或过载，请稍后重试。`;
+		}
+		if (status === 504) {
+			return `${service}上游响应超时（HTTP 504）：网关未在时限内收到响应，请稍后重试。`;
+		}
+		if (status >= 500) {
+			return `${service}暂时异常（HTTP ${status}）：请稍后重试；持续失败请联系售后。`;
+		}
+		if (status === 400) {
+			return `${service}拒绝请求（HTTP 400）：请求参数或接口协议不兼容。`;
+		}
+		if (status === 401) {
+			return `${service}身份验证失败（HTTP 401）：授权凭据无效或已过期。`;
+		}
+		if (status === 403) {
+			return `${service}拒绝访问（HTTP 403）：当前授权无对应权限。`;
+		}
+		if (status === 404) {
+			return `${service}目标不可用（HTTP 404）：服务目标或模型配置不匹配。`;
+		}
+		if (status === 408) {
+			return `${service}请求超时（HTTP 408）：服务端未在时限内处理完成。`;
+		}
+		if (status === 413) {
+			return `${service}请求过大（HTTP 413）：请求内容超过服务限制。`;
+		}
+		if (status === 422) {
+			return `${service}参数校验失败（HTTP 422）：请求参数与当前配置不兼容。`;
+		}
+	}
+  if (/no such host|server misbehaving|name or service not known|name resolution|无法解析/.test(lower)) {
+    return "网络错误（DNS）：无法解析服务地址。请检查本机 DNS、网络或防火墙设置。";
+  }
+  if (/proxyconnect|proxy error|407 proxy|socks/.test(lower)) {
+    return "网络错误（代理）：代理服务器不可用或拒绝请求。请检查系统代理和环境变量代理配置。";
+  }
+  if (/x509:|certificate|tls:|handshake failure|unknown authority/.test(lower)) {
+    return "网络错误（安全连接）：证书或 TLS 握手异常。请检查系统时间、代理证书和安全软件拦截。";
+  }
+  if (/deadline exceeded|i\/o timeout|timed out|请求超时/.test(lower)) {
+    return "网络错误（超时）：服务端未在规定时间内响应。请检查网络或代理后重试。";
+  }
+  if (/connection refused|connection reset|network is unreachable|no route to host|broken pipe|eof/.test(lower)) {
+    return "网络错误（连接）：无法连接到目标服务。请检查网络、防火墙或代理设置后重试。";
+  }
+  return text;
 }
 
 const cachedState = loadCachedState();
@@ -826,6 +1046,11 @@ const cachedConfig = normalizeConfig(cachedState);
 
 export const appState = reactive({
   appVersion: "",
+  latestVersion: "",
+  updateDownloadURL: "",
+  updateAvailable: false,
+  forceUpdateRequired: false,
+  updateDownloadError: "",
   modelAdapters: cachedConfig.modelAdapters,
   modelAdapterTestResults: {},
   configBackendListenAddr: cachedConfig.backendListenAddr,
@@ -837,7 +1062,7 @@ export const appState = reactive({
   backendRunning: asBoolean(cachedState.backendRunning),
   proxyRunning: asBoolean(cachedState.proxyRunning),
   serviceBusy: false,
-  serviceLastError: asString(cachedState.serviceLastError),
+  serviceLastError: classifyNetworkError(cachedState.serviceLastError),
   serviceListenAddr: asString(cachedState.serviceListenAddr),
   backendListenAddr: asString(cachedState.backendListenAddr),
   proxyListenAddr: asString(cachedState.proxyListenAddr),
@@ -851,23 +1076,29 @@ export const appState = reactive({
   netProxyPacIgnored: asBoolean(cachedState.netProxyPacIgnored),
   netProxyDescription: asString(cachedState.netProxyDescription),
 
+  licenseStatus: asString(cachedState.licenseStatus),
+  // v2 keeps the real access/refresh tokens in the Go backend. The WebView
+  // only needs a non-sensitive marker to decide whether authorization exists.
+  licenseToken: ["active", "quota_exceeded"].includes(asString(cachedState.licenseStatus)) ? "v2-managed" : "",
+  licenseCode: asString(cachedState.licenseCode),
+  licenseCodeMasked: asString(cachedState.licenseCodeMasked),
+  licenseExpiresAt: asString(cachedState.licenseExpiresAt),
+  licenseServerTime: asString(cachedState.licenseServerTime),
+  licensePollIntervalSeconds: Math.max(60, asNumber(cachedState.licensePollIntervalSeconds, 180)),
+  licenseUsage: normalizeLicenseUsage(cachedState.licenseUsage),
+  licenseAgent: normalizeLicenseAgent(cachedState.licenseAgent),
+  licenseNotice: normalizeNotice(cachedState.licenseNotice, normalizeLicenseAgent(cachedState.licenseAgent).announcement),
+  licenseModelGroups: normalizeLicenseModelGroups(cachedState.licenseModelGroups),
+  selectedLicenseModelGroupID: asString(cachedState.selectedLicenseModelGroupID),
+  licenseSyncing: false,
+  licenseLastError: classifyNetworkError(cachedState.licenseLastError),
+  licenseLastSyncAt: asString(cachedState.licenseLastSyncAt),
+  remoteUsageSummary: normalizeRemoteUsageSummary(null),
+
   configSaving: false,
   homeMetrics: createEmptyHomeMetrics(),
   homeMetricsLoading: false,
   homeMetricsError: "",
-
-  updateState: "idle",
-  updateVersion: "",
-  updateReleaseDate: "",
-  updateReleaseNotes: "",
-  updateProgressDownloaded: 0,
-  updateProgressTotal: 0,
-  updateProgressPercent: 0,
-  updateError: "",
-  updateMessage: "",
-  updatePromptVisible: false,
-  updatePromptKind: "idle",
-  updatePromptBusy: false,
 });
 
 watchSyncEffect(() => {
@@ -897,6 +1128,20 @@ watchSyncEffect(() => {
         netProxyHttps: appState.netProxyHttps,
         netProxyPacIgnored: appState.netProxyPacIgnored,
         netProxyDescription: appState.netProxyDescription,
+        licenseStatus: appState.licenseStatus,
+        licenseToken: appState.licenseToken,
+        licenseCode: appState.licenseCode,
+        licenseCodeMasked: appState.licenseCodeMasked,
+        licenseExpiresAt: appState.licenseExpiresAt,
+        licenseServerTime: appState.licenseServerTime,
+        licensePollIntervalSeconds: appState.licensePollIntervalSeconds,
+        licenseUsage: appState.licenseUsage,
+        licenseAgent: appState.licenseAgent,
+        licenseNotice: appState.licenseNotice,
+        licenseModelGroups: appState.licenseModelGroups,
+        selectedLicenseModelGroupID: appState.selectedLicenseModelGroupID,
+        licenseLastError: appState.licenseLastError,
+        licenseLastSyncAt: appState.licenseLastSyncAt,
       }),
     );
   } catch (_error) {
@@ -934,46 +1179,6 @@ watchSyncEffect((onCleanup) => {
   });
 });
 
-watchSyncEffect((onCleanup) => {
-  if (typeof window === "undefined") {
-    return;
-  }
-  const unsubscribe = Events.On(UPDATE_STATE_EVENT, handleUpdateStateEvent);
-  onCleanup(() => {
-    unsubscribe();
-  });
-});
-
-watchSyncEffect((onCleanup) => {
-  if (typeof window === "undefined") {
-    return;
-  }
-  const unsubscribe = Events.On(UPDATE_PROGRESS_EVENT, handleUpdateProgressEvent);
-  onCleanup(() => {
-    unsubscribe();
-  });
-});
-
-watchSyncEffect((onCleanup) => {
-  if (typeof window === "undefined") {
-    return;
-  }
-  const unsubscribe = Events.On(UPDATE_READY_EVENT, handleUpdateReadyEvent);
-  onCleanup(() => {
-    unsubscribe();
-  });
-});
-
-watchSyncEffect((onCleanup) => {
-  if (typeof window === "undefined") {
-    return;
-  }
-  const unsubscribe = Events.On(UPDATE_ERROR_EVENT, handleUpdateErrorEvent);
-  onCleanup(() => {
-    unsubscribe();
-  });
-});
-
 export const appViewState = reactive({
   serviceStatusText: computed(() => {
     if (appState.proxyRunning && appState.backendRunning) {
@@ -993,48 +1198,6 @@ export const appViewState = reactive({
     }
     return appState.serviceRunning ? "关闭服务" : "启动服务";
   }),
-});
-
-export const updateViewState = reactive({
-  footerDownloading: computed(() => appState.updateState === "downloading"),
-  footerBusy: computed(() => ["checking", "installing"].includes(appState.updateState)),
-  footerVersionLabel: computed(() => `v${appState.appVersion || "..."}`),
-  footerProgressText: computed(() => `${Math.round(appState.updateProgressPercent || 0)}%`),
-  footerProgressStyle: computed(() => ({
-    width: `${Math.max(0, Math.min(100, appState.updateProgressPercent || 0))}%`,
-  })),
-  promptTitle: computed(() => {
-    switch (appState.updatePromptKind) {
-      case "ready":
-        return "发现新版本";
-      case "error":
-        return "更新失败";
-      default:
-        return "检查更新";
-    }
-  }),
-  promptContent: computed(() => {
-    switch (appState.updatePromptKind) {
-      case "ready":
-        return [
-          `版本：v${appState.updateVersion || appState.appVersion || "..."}`,
-          `发布时间：${formatReleaseDate(appState.updateReleaseDate)}`,
-          "",
-          appState.updateReleaseNotes || "无更新说明",
-        ].join("\n");
-      case "error":
-        return appState.updateError || appState.updateMessage || GENERIC_SERVICE_ERROR;
-      default:
-        return appState.updateMessage || `当前已是最新版本（v${appState.appVersion || "..."}）。`;
-    }
-  }),
-  promptConfirmText: computed(() =>
-    appState.updatePromptKind === "ready" ? "立即重启更新" : "确定",
-  ),
-  promptCancelText: computed(() =>
-    appState.updatePromptKind === "ready" ? "稍后" : "取消",
-  ),
-  promptShowCancel: computed(() => appState.updatePromptKind === "ready"),
 });
 
 export function getModelAdapterTestResultByID(adapterID) {
@@ -1254,8 +1417,15 @@ export async function syncHomeMetrics() {
   const startedAt = Date.now();
   appState.homeMetricsLoading = true;
   try {
-    const summary = await getHomeMetricsSummary();
-    applyHomeMetrics(summary);
+    if (!appState.licenseToken || !["active", "quota_exceeded"].includes(appState.licenseStatus)) {
+      applyHomeMetrics(null);
+      return {
+        ok: true,
+        error: "",
+      };
+    }
+    const result = await queryUsageRecords({ page: 1, pageSize: 1 });
+    applyHomeMetrics(result?.data?.summary);
     return {
       ok: true,
       error: "",
@@ -1275,12 +1445,266 @@ export async function syncHomeMetrics() {
   }
 }
 
+export async function activateRemoteLicense(code) {
+  appState.licenseSyncing = true;
+  try {
+    const activationCode = asString(code);
+    const result = await activateLicenseAPI(code);
+    applyLicenseData(result?.data);
+    if (appState.licenseStatus === "quota_exceeded") {
+      markLicenseQuotaExceeded("额度已用完，无法启动服务");
+      await reloadUserConfig({ modelAdaptersOnly: true }).catch(() => {});
+      await syncHomeMetrics().catch(() => {});
+      await stopRunningServiceAfterLicenseFailure();
+      return {
+        ok: true,
+        quotaExceeded: true,
+        error: "",
+        data: result?.data || {},
+      };
+    }
+    if (!appState.licenseCode && activationCode) {
+      appState.licenseCode = activationCode;
+    }
+    if (!appState.licenseToken) {
+      resetLicenseState("授权服务器未返回 license_token");
+      return {
+        ok: false,
+        error: appState.licenseLastError,
+      };
+    }
+    if (await enforceRemoteUpdateIfRequired()) {
+      return { ok: true, error: "", data: result?.data || {} };
+    }
+    await reloadUserConfig({ modelAdaptersOnly: true }).catch(() => {});
+    await syncRemoteUsageSummary();
+    await syncHomeMetrics().catch(() => {});
+    return {
+      ok: true,
+      error: "",
+      data: result?.data || {},
+    };
+  } catch (error) {
+    const message = toUserError(error);
+    const currentCode = asString(appState.licenseCode);
+    const requestedCode = asString(code);
+    const shouldInvalidateCurrent = Boolean(appState.licenseToken)
+      && (!currentCode || currentCode === requestedCode);
+    if (isLicenseQuotaExceededError(error) && shouldInvalidateCurrent) {
+      markLicenseQuotaExceeded(message);
+      await reloadUserConfig({ modelAdaptersOnly: true }).catch(() => {});
+      await syncHomeMetrics().catch(() => {});
+      await stopRunningServiceAfterLicenseFailure();
+    } else {
+      appState.licenseLastError = message;
+    }
+    return {
+      ok: false,
+      error: message,
+    };
+  } finally {
+    appState.licenseSyncing = false;
+  }
+}
+
+export async function deactivateRemoteLicense() {
+  if (appState.licenseSyncing || appState.serviceBusy) {
+    return { ok: false, error: "当前正在处理授权或服务状态，请稍后再试" };
+  }
+  appState.licenseSyncing = true;
+  const shouldRestoreService = appState.serviceRunning || appState.backendRunning || appState.proxyRunning;
+  try {
+    if (shouldRestoreService) {
+      const stopped = await stopService();
+      if (!stopped.ok) {
+        return stopped;
+      }
+    }
+    await deactivateLicenseAPI();
+    resetLicenseState();
+    await reloadUserConfig({ modelAdaptersOnly: true }).catch(() => {});
+    return { ok: true, error: "" };
+  } catch (error) {
+    const message = toUserError(error);
+    appState.licenseLastError = message;
+    let restoreError = "";
+    if (shouldRestoreService) {
+      const restored = await startService();
+      if (!restored.ok) {
+        restoreError = restored.error || "本地服务恢复失败";
+      }
+    }
+    return {
+      ok: false,
+      error: restoreError ? `${message}；${restoreError}` : message,
+    };
+  } finally {
+    appState.licenseSyncing = false;
+  }
+}
+
+export async function unbindRemoteLicenseDevice(code) {
+  if (appState.licenseSyncing || appState.serviceBusy) {
+    return { ok: false, error: "当前正在处理授权或服务状态，请稍后再试" };
+  }
+  appState.licenseSyncing = true;
+  try {
+    if (appState.serviceRunning || appState.backendRunning || appState.proxyRunning) {
+      const stopped = await stopService();
+      if (!stopped.ok) {
+        return stopped;
+      }
+    }
+    await unbindLicenseDeviceAPI(code);
+    resetLicenseState();
+    await reloadUserConfig({ modelAdaptersOnly: true }).catch(() => {});
+    return { ok: true, error: "" };
+  } catch (error) {
+    const message = toUserError(error);
+    if (isInvalidLicenseTokenError(error) || isLicenseUnavailableError(message)) {
+      resetLicenseState(message);
+      await reloadUserConfig({ modelAdaptersOnly: true }).catch(() => {});
+    } else {
+      // A failed unbind is an action error, not an authorization-state error.
+      // Keep the current token, card data, model list, and homepage metrics
+      // intact so a typo such as "卡密不存在" does not make the UI look
+      // unauthorized. The caller still receives the message and shows it in
+      // the unbind dialog.
+    }
+    return { ok: false, error: message };
+  } finally {
+    appState.licenseSyncing = false;
+  }
+}
+
+export async function syncRemoteLicense({ quiet = false, restore = false, refreshUsage = false } = {}) {
+	if (licenseSyncPromise) {
+	  return licenseSyncPromise;
+	}
+  licenseSyncPromise = syncRemoteLicenseInternal({ quiet, restore, refreshUsage });
+	try {
+	  return await licenseSyncPromise;
+	} finally {
+	  licenseSyncPromise = null;
+	}
+}
+
+let licenseSyncPromise = null;
+
+async function syncRemoteLicenseInternal({ quiet = false, restore = false, refreshUsage = false } = {}) {
+	if (!restore && !appState.licenseToken) {
+    return { ok: false, error: "请先激活授权" };
+  }
+  appState.licenseSyncing = true;
+  try {
+    // On startup the Go side owns the persisted token in license.json. This
+    // avoids trusting stale or missing WebView localStorage state.
+    const result = await syncLicenseAPI(restore ? "" : appState.licenseToken, { refreshUsage });
+    applyLicenseData(result?.data);
+    if (appState.licenseStatus === "quota_exceeded") {
+      markLicenseQuotaExceeded("额度已用完，无法启动服务");
+      await reloadUserConfig({ modelAdaptersOnly: true }).catch(() => {});
+      await syncRemoteUsageSummary();
+      await syncHomeMetrics().catch(() => {});
+      await stopRunningServiceAfterLicenseFailure();
+      return {
+        ok: true,
+        quotaExceeded: true,
+        error: "",
+        data: result?.data || {},
+      };
+    }
+    if (await enforceRemoteUpdateIfRequired()) {
+      return { ok: true, error: "", data: result?.data || {} };
+    }
+    await reloadUserConfig({ modelAdaptersOnly: true }).catch(() => {});
+    await syncRemoteUsageSummary();
+    await syncHomeMetrics().catch(() => {});
+    return {
+      ok: true,
+      error: "",
+      data: result?.data || {},
+    };
+  } catch (error) {
+    const message = toUserError(error);
+    const quotaExceeded = isLicenseQuotaExceededError(error);
+    if (quotaExceeded || isInvalidLicenseTokenError(error) || isMissingLicenseTokenError(error) || isLicenseUnavailableError(message)) {
+      if (quotaExceeded) {
+        markLicenseQuotaExceeded(message);
+        await syncHomeMetrics().catch(() => {});
+      } else {
+        resetLicenseState(message);
+      }
+      await reloadUserConfig({ modelAdaptersOnly: true }).catch(() => {});
+      await stopRunningServiceAfterLicenseFailure();
+    } else {
+      appState.licenseLastError = message;
+    }
+    if (!quiet) {
+      return {
+        ok: false,
+        error: appState.licenseLastError,
+      };
+    }
+    return {
+      ok: false,
+      error: message,
+    };
+  } finally {
+    appState.licenseSyncing = false;
+  }
+}
+
+export async function selectLicenseModelGroup(groupID) {
+  const normalizedGroupID = asString(groupID);
+  if (!normalizedGroupID) {
+    return { ok: false, error: "请选择模型分组" };
+  }
+  if (!appState.licenseToken || appState.licenseStatus !== "active") {
+    return { ok: false, error: "请先激活授权" };
+  }
+  appState.licenseSyncing = true;
+  try {
+    const result = await selectLicenseModelGroupAPI(normalizedGroupID);
+    applyLicenseData(result?.data);
+    appState.selectedLicenseModelGroupID = normalizedGroupID;
+    await reloadUserConfig({ modelAdaptersOnly: true }).catch(() => {});
+    return {
+      ok: true,
+      error: "",
+      data: result?.data || {},
+    };
+  } catch (error) {
+    const message = toUserError(error);
+    if (isInvalidLicenseTokenError(error)) {
+      resetLicenseState(message);
+    } else {
+      appState.licenseLastError = message;
+    }
+    return {
+      ok: false,
+      error: message,
+    };
+  } finally {
+    appState.licenseSyncing = false;
+  }
+}
+
 export async function startService() {
   if (appState.serviceBusy) {
     return { ok: false, error: "服务状态更新中，请稍后再试" };
   }
   appState.serviceBusy = true;
   try {
+    if (appState.licenseStatus === "quota_exceeded") {
+      return { ok: false, error: "额度已用完，无法启动服务" };
+    }
+    if (!appState.licenseToken || appState.licenseStatus !== "active") {
+      return { ok: false, error: "请先激活授权" };
+    }
+    if (appState.forceUpdateRequired) {
+      return { ok: false, error: `请先更新客户端到 v${appState.latestVersion}` };
+    }
     const saved = await persistUserConfig();
     if (!saved.ok) {
       return saved;
@@ -1324,6 +1748,37 @@ export async function openLocalLogsDirectory() {
   await openLogsDirectory();
 }
 
+async function enforceRemoteUpdateIfRequired() {
+  if (!appState.forceUpdateRequired) {
+    return false;
+  }
+  if (appState.serviceRunning || appState.backendRunning || appState.proxyRunning) {
+    const stopped = await stopService();
+    if (!stopped.ok) {
+      appState.updateDownloadError = stopped.error;
+    }
+  }
+  return true;
+}
+
+export async function openRemoteUpdateDownload() {
+  const downloadURL = appState.updateDownloadURL;
+  if (!downloadURL) {
+    const error = "管理员尚未配置更新下载地址";
+    appState.updateDownloadError = error;
+    return { ok: false, error };
+  }
+  try {
+    await openExternalURL(downloadURL);
+    appState.updateDownloadError = "";
+    return { ok: true, error: "" };
+  } catch (error) {
+    const message = toUserError(error);
+    appState.updateDownloadError = message;
+    return { ok: false, error: message };
+  }
+}
+
 export async function openConfigWindow() {
   await openConfig();
 }
@@ -1337,37 +1792,13 @@ export async function openModelEditorWindow(index, adapter) {
   await openModelEditor(index, adapterJSON);
 }
 
-export async function checkForAppUpdates() {
-  await checkForUpdates();
-}
-
-export function dismissUpdatePrompt() {
-  appState.updatePromptVisible = false;
-  appState.updatePromptBusy = false;
-}
-
-export async function confirmUpdatePrompt() {
-  if (appState.updatePromptKind !== "ready") {
-    dismissUpdatePrompt();
-    return;
-  }
-  if (appState.updatePromptBusy) {
-    return;
-  }
-  appState.updatePromptBusy = true;
-  try {
-    await installReadyUpdate();
-  } catch (error) {
-    appState.updatePromptBusy = false;
-    const message = toUserError(error);
-    appState.updateError = message;
-    openUpdatePrompt("error", { error: message });
-  }
-}
-
 export function toUserError(error) {
-  const message = extractErrorMessage(error);
-  return message || GENERIC_SERVICE_ERROR;
+	const message = extractErrorMessage(error);
+	return classifyNetworkError(message) || GENERIC_SERVICE_ERROR;
+}
+
+export function toUserSafeText(value) {
+  return sanitizeServiceDetails(extractErrorMessage(value));
 }
 
 export async function bootstrapAppState() {
@@ -1382,6 +1813,7 @@ export async function bootstrapAppState() {
   } catch (_error) {
     appState.appVersion = "";
   }
+  await syncRemoteLicense({ quiet: true, restore: true }).catch(() => {});
   await syncServiceState().catch(() => {});
   await syncHomeMetrics().catch(() => {});
 }

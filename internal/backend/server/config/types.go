@@ -9,11 +9,14 @@ import (
 	"strings"
 
 	"cursor/internal/modelchannel"
+	"cursor/internal/securekeys"
 )
 
 const (
-	DefaultBackendListenAddr                = "127.0.0.1:18090"
-	DefaultProxyListenAddr                  = "127.0.0.1:18080"
+	// Cursor Way uses a private port pair so it can run beside the upstream
+	// cursor-byok application without sharing its listener state.
+	DefaultBackendListenAddr                = "127.0.0.1:18190"
+	DefaultProxyListenAddr                  = "127.0.0.1:18180"
 	DefaultFrontendBaseURL                  = "http://127.0.0.1"
 	DefaultRoutingMode                      = "local"
 	DefaultProviderStreamIdleTimeoutSeconds = 240
@@ -21,26 +24,28 @@ const (
 )
 
 type ModelAdapterConfig struct {
-	ID                          string `json:"id,omitempty" yaml:"-"`
-	DisplayName                 string `json:"displayName" yaml:"displayName"`
-	Type                        string `json:"type" yaml:"type"`
-	BaseURL                     string `json:"baseURL" yaml:"baseURL"`
-	APIKey                      string `json:"apiKey" yaml:"apiKey"`
-	TooltipData                 string `json:"tooltipData" yaml:"tooltipData"`
-	ModelID                     string `json:"modelID" yaml:"modelID"`
-	ReasoningEffort             string `json:"reasoningEffort" yaml:"reasoningEffort"`
-	OpenAIEndpoint              string `json:"openAIEndpoint" yaml:"openAIEndpoint"`
-	OpenAIExtraParamsEnabled    bool   `json:"openAIExtraParamsEnabled" yaml:"openAIExtraParamsEnabled"`
-	OpenAIExtraParamsJSON       string `json:"openAIExtraParamsJSON" yaml:"openAIExtraParamsJSON"`
-	CustomHeadersEnabled        bool   `json:"customHeadersEnabled" yaml:"customHeadersEnabled"`
-	CustomHeadersJSON           string `json:"customHeadersJSON" yaml:"customHeadersJSON"`
-	AnthropicExtraParamsEnabled bool   `json:"anthropicExtraParamsEnabled" yaml:"anthropicExtraParamsEnabled"`
-	AnthropicExtraParamsJSON    string `json:"anthropicExtraParamsJSON" yaml:"anthropicExtraParamsJSON"`
-	ContextWindowTokens         int    `json:"contextWindowTokens" yaml:"contextWindowTokens"`
-	MaxCompletionTokens         int    `json:"maxCompletionTokens" yaml:"maxCompletionTokens"`
-	AnthropicMaxTokens          int    `json:"anthropicMaxTokens" yaml:"anthropicMaxTokens"`
-	AnthropicThinkingEffort     string `json:"anthropicThinkingEffort,omitempty" yaml:"anthropicThinkingEffort,omitempty"`
-	ThinkingBudgetTokens        int    `json:"thinkingBudgetTokens" yaml:"thinkingBudgetTokens"`
+	ID                          string  `json:"id,omitempty" yaml:"-"`
+	DisplayName                 string  `json:"displayName" yaml:"displayName"`
+	Type                        string  `json:"type" yaml:"type"`
+	BaseURL                     string  `json:"baseURL" yaml:"baseURL"`
+	APIKey                      string  `json:"apiKey" yaml:"apiKey"`
+	APIKeyEncrypted             string  `json:"-" yaml:"apiKeyEncrypted,omitempty"`
+	TooltipData                 string  `json:"tooltipData" yaml:"tooltipData"`
+	ModelID                     string  `json:"modelID" yaml:"modelID"`
+	Multiplier                  float64 `json:"multiplier" yaml:"multiplier"`
+	ReasoningEffort             string  `json:"reasoningEffort" yaml:"reasoningEffort"`
+	OpenAIEndpoint              string  `json:"openAIEndpoint" yaml:"openAIEndpoint"`
+	OpenAIExtraParamsEnabled    bool    `json:"openAIExtraParamsEnabled" yaml:"openAIExtraParamsEnabled"`
+	OpenAIExtraParamsJSON       string  `json:"openAIExtraParamsJSON" yaml:"openAIExtraParamsJSON"`
+	CustomHeadersEnabled        bool    `json:"customHeadersEnabled" yaml:"customHeadersEnabled"`
+	CustomHeadersJSON           string  `json:"customHeadersJSON" yaml:"customHeadersJSON"`
+	AnthropicExtraParamsEnabled bool    `json:"anthropicExtraParamsEnabled" yaml:"anthropicExtraParamsEnabled"`
+	AnthropicExtraParamsJSON    string  `json:"anthropicExtraParamsJSON" yaml:"anthropicExtraParamsJSON"`
+	ContextWindowTokens         int     `json:"contextWindowTokens" yaml:"contextWindowTokens"`
+	MaxCompletionTokens         int     `json:"maxCompletionTokens" yaml:"maxCompletionTokens"`
+	AnthropicMaxTokens          int     `json:"anthropicMaxTokens" yaml:"anthropicMaxTokens"`
+	AnthropicThinkingEffort     string  `json:"anthropicThinkingEffort,omitempty" yaml:"anthropicThinkingEffort,omitempty"`
+	ThinkingBudgetTokens        int     `json:"thinkingBudgetTokens" yaml:"thinkingBudgetTokens"`
 }
 
 type RoutingConfig struct {
@@ -121,14 +126,21 @@ func NormalizeModelAdapterConfigs(input []ModelAdapterConfig) ([]ModelAdapterCon
 			Type:                 nextType,
 			BaseURL:              baseURL,
 			APIKey:               strings.TrimSpace(item.APIKey),
+			APIKeyEncrypted:      strings.TrimSpace(item.APIKeyEncrypted),
 			TooltipData:          strings.TrimSpace(item.TooltipData),
 			ModelID:              strings.TrimSpace(item.ModelID),
+			Multiplier:           normalizeModelMultiplier(item.Multiplier),
 			ReasoningEffort:      normalizeReasoningEffort(item.ReasoningEffort),
 			OpenAIEndpoint:       modelchannel.NormalizeOpenAIEndpoint(item.Type, item.OpenAIEndpoint),
 			ContextWindowTokens:  normalizeMaxCompletionTokens(item.ContextWindowTokens),
 			MaxCompletionTokens:  normalizeMaxCompletionTokens(item.MaxCompletionTokens),
 			AnthropicMaxTokens:   normalizeMaxCompletionTokens(item.AnthropicMaxTokens),
 			ThinkingBudgetTokens: normalizeMaxCompletionTokens(item.ThinkingBudgetTokens),
+		}
+		if next.APIKey == "" && next.APIKeyEncrypted != "" {
+			if decrypted, err := securekeys.DecryptLocal(next.APIKeyEncrypted); err == nil {
+				next.APIKey = strings.TrimSpace(decrypted)
+			}
 		}
 		if next.Type == "openai" {
 			next.OpenAIExtraParamsEnabled = item.OpenAIExtraParamsEnabled
@@ -266,6 +278,13 @@ func normalizeProviderStreamIdleTimeout(value int) int {
 func normalizeMaxCompletionTokens(value int) int {
 	if value <= 0 {
 		return 0
+	}
+	return value
+}
+
+func normalizeModelMultiplier(value float64) float64 {
+	if value <= 0 {
+		return 1
 	}
 	return value
 }

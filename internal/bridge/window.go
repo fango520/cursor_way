@@ -3,7 +3,6 @@ package bridge
 import (
 	"cursor/internal/buildinfo"
 	"cursor/internal/client"
-	"cursor/internal/updater"
 	"fmt"
 	"os"
 	"os/exec"
@@ -23,12 +22,54 @@ type modelEditorContext struct {
 
 // WindowService 定义了当前模块中的 WindowService 类型。
 type WindowService struct {
-	app               *application.App
-	updater           *updater.Manager
-	modelConfigWindow *application.WebviewWindow
-	modelEditorWindow *application.WebviewWindow
-	editorCtx         *modelEditorContext
-	mu                sync.RWMutex
+	app                *application.App
+	modelConfigWindow  *application.WebviewWindow
+	modelEditorWindow  *application.WebviewWindow
+	runModeGuideWindow *application.WebviewWindow
+	editorCtx          *modelEditorContext
+	mu                 sync.RWMutex
+}
+
+// OpenRunModeGuideWindow 在独立窗口中完整展示 Run Everything 设置示意图。
+func (s *WindowService) OpenRunModeGuideWindow() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.app == nil {
+		return
+	}
+	if s.runModeGuideWindow != nil {
+		s.runModeGuideWindow.Show()
+		s.runModeGuideWindow.Focus()
+		return
+	}
+
+	win := s.app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Title:               "Run Everything 设置示意图",
+		Width:               1100,
+		Height:              720,
+		MinWidth:            760,
+		MinHeight:           500,
+		DisableResize:       false,
+		Frameless:           goruntime.GOOS == "windows",
+		URL:                 "/#/run-mode-guide",
+		Hidden:              false,
+		HideOnEscape:        false,
+		MinimiseButtonState: application.ButtonEnabled,
+		MaximiseButtonState: application.ButtonEnabled,
+		CloseButtonState:    application.ButtonEnabled,
+		BackgroundColour:    application.RGBA{Red: 20, Green: 20, Blue: 20, Alpha: 255},
+		Windows: application.WindowsWindow{
+			HiddenOnTaskbar: false,
+		},
+	})
+
+	win.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.runModeGuideWindow = nil
+	})
+	s.runModeGuideWindow = win
 }
 
 // NewWindowService 用于处理与 NewWindowService 相关的逻辑。
@@ -43,38 +84,9 @@ func (s *WindowService) SetApp(app *application.App) {
 	s.app = app
 }
 
-// SetUpdater 关联更新管理器，供前端手动触发检查更新。
-func (s *WindowService) SetUpdater(manager *updater.Manager) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.updater = manager
-}
-
 // GetAppVersion 返回当前应用版本号。
 func (s *WindowService) GetAppVersion() string {
 	return buildinfo.CurrentVersion()
-}
-
-// CheckForUpdates 触发一次手动检查更新。
-func (s *WindowService) CheckForUpdates() {
-	s.mu.RLock()
-	manager := s.updater
-	s.mu.RUnlock()
-	if manager == nil {
-		return
-	}
-	manager.CheckNow(true)
-}
-
-// InstallReadyUpdate 安装当前已下载完成的更新。
-func (s *WindowService) InstallReadyUpdate() error {
-	s.mu.RLock()
-	manager := s.updater
-	s.mu.RUnlock()
-	if manager == nil {
-		return fmt.Errorf("更新管理器未初始化")
-	}
-	return manager.InstallReadyUpdate()
 }
 
 // OpenConfigWindow 打开本地设置目录。

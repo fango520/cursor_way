@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"cursor/internal/securekeys"
 	"gopkg.in/yaml.v3"
 )
 
@@ -116,19 +117,35 @@ func (store *Store) Save(_ context.Context, cfg Config) (Config, error) {
 }
 
 func (store *Store) saveLocked(normalized Config) error {
-	if err := os.MkdirAll(filepath.Dir(store.path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(store.path), 0o700); err != nil {
 		return fmt.Errorf("创建用户配置目录失败: %w", err)
 	}
+	_ = os.Chmod(filepath.Dir(store.path), 0o700)
 
-	data, err := yaml.Marshal(normalized)
+	persisted := normalized
+	persisted.ModelAdapters = make([]ModelAdapterConfig, len(normalized.ModelAdapters))
+	copy(persisted.ModelAdapters, normalized.ModelAdapters)
+	for index := range persisted.ModelAdapters {
+		adapter := &persisted.ModelAdapters[index]
+		if strings.TrimSpace(adapter.APIKey) != "" {
+			encrypted, encryptErr := securekeys.EncryptLocal(adapter.APIKey)
+			if encryptErr != nil {
+				return fmt.Errorf("加密模型 key 失败: %w", encryptErr)
+			}
+			adapter.APIKeyEncrypted = encrypted
+			adapter.APIKey = ""
+		}
+	}
+	data, err := yaml.Marshal(persisted)
 	if err != nil {
 		return fmt.Errorf("序列化用户配置失败: %w", err)
 	}
 
 	tempPath := store.path + ".tmp"
-	if err := os.WriteFile(tempPath, data, 0o644); err != nil {
+	if err := os.WriteFile(tempPath, data, 0o600); err != nil {
 		return fmt.Errorf("写入临时配置失败: %w", err)
 	}
+	defer os.Remove(tempPath)
 	if err := os.Rename(tempPath, store.path); err != nil {
 		return fmt.Errorf("保存用户配置失败: %w", err)
 	}
@@ -136,6 +153,11 @@ func (store *Store) saveLocked(normalized Config) error {
 }
 
 func shouldPersistNormalizedConfig(raw []byte, current Config, normalized Config) bool {
+	for _, adapter := range current.ModelAdapters {
+		if strings.TrimSpace(adapter.APIKey) != "" || strings.TrimSpace(adapter.APIKeyEncrypted) == "" {
+			return true
+		}
+	}
 	if !yamlHasKey(raw, "backendListenAddr") || !yamlHasKey(raw, "proxyListenAddr") {
 		return true
 	}

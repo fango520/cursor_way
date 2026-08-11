@@ -60,7 +60,9 @@ watch(
 async function showActionError(title, error) {
   await showModal({
     title,
-    content: String(error || "服务错误").trim() || "服务错误",
+    content: toUserError(error),
+    tone: "error",
+    showCancel: false,
   });
 }
 

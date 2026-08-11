@@ -1,11 +1,12 @@
-// http_error.go 负责把非 2xx HTTP 响应整理成带响应体摘要的错误。
+// http_error.go 负责把非 2xx HTTP 响应整理成安全、可诊断的错误。
 package modeladapter
 
 import (
-	"fmt"
+	"errors"
 	"io"
 	"net/http"
-	"strings"
+
+	"cursor/internal/neterrors"
 )
 
 const (
@@ -13,29 +14,17 @@ const (
 	maxErrorBodyBytes = 8192
 )
 
-// buildHTTPStatusError 读取响应体摘要并生成带状态码的错误。
+// buildHTTPStatusError 消费有限响应体，并按状态码生成不含接口细节的错误。
 func buildHTTPStatusError(prefix string, resp *http.Response) error {
 	if resp == nil {
-		return fmt.Errorf("%s response is nil", strings.TrimSpace(prefix))
+		return errors.New("模型服务响应异常：未收到 HTTP 响应。")
 	}
 
 	limitedBody, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
 	if err != nil {
-		if retrySummary := ProviderRetryAttemptSummary(resp); retrySummary != "" {
-			return fmt.Errorf("%s status=%d %s body_read_error=%v", strings.TrimSpace(prefix), resp.StatusCode, retrySummary, err)
-		}
-		return fmt.Errorf("%s status=%d body_read_error=%v", strings.TrimSpace(prefix), resp.StatusCode, err)
+		return errors.New("模型服务响应读取失败：连接可能已中断，请重试。")
 	}
-	retrySummary := ProviderRetryAttemptSummary(resp)
-	bodyText := strings.TrimSpace(string(limitedBody))
-	if bodyText == "" {
-		if retrySummary != "" {
-			return fmt.Errorf("%s status=%d %s", strings.TrimSpace(prefix), resp.StatusCode, retrySummary)
-		}
-		return fmt.Errorf("%s status=%d", strings.TrimSpace(prefix), resp.StatusCode)
-	}
-	if retrySummary != "" {
-		return fmt.Errorf("%s status=%d %s body=%s", strings.TrimSpace(prefix), resp.StatusCode, retrySummary, bodyText)
-	}
-	return fmt.Errorf("%s status=%d body=%s", strings.TrimSpace(prefix), resp.StatusCode, bodyText)
+	_ = limitedBody
+	_ = prefix
+	return errors.New(neterrors.ModelHTTPMessage(resp.StatusCode))
 }

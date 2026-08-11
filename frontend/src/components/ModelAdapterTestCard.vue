@@ -1,4 +1,4 @@
-<script setup>
+﻿<script setup>
 import { computed } from "vue";
 import Tooltip from "@/components/ui/Tooltip.vue";
 import { formatDuration } from "@/state/appState";
@@ -60,10 +60,11 @@ const rawResponseText = computed(() => {
   return "";
 });
 
+const detailLabel = computed(() => (
+  normalizedStatus.value === "error" ? "安全详情" : "原始返回"
+));
+
 const panelClass = computed(() => {
-  if (props.stale) {
-    return "border-[#6b5b1e] bg-[#2c2612]";
-  }
   if (normalizedStatus.value === "running") {
     return "border-[#164e63] bg-[#0b2530]";
   }
@@ -80,9 +81,6 @@ const panelClass = computed(() => {
 });
 
 const summaryClass = computed(() => {
-  if (props.stale) {
-    return "text-[#f6d77a]";
-  }
   if (normalizedStatus.value === "running") {
     return "text-[#67e8f9]";
   }
@@ -97,6 +95,48 @@ const summaryClass = computed(() => {
   }
   return "text-[#a3a3a3]";
 });
+
+const roundedTokensPerSecond = computed(() => Math.max(0, Math.round(Number(props.result?.tokensPerSecond) || 0)));
+
+const metricItems = computed(() => {
+  if (normalizedStatus.value !== "success") {
+    return [];
+  }
+  return [
+    {
+      key: "firstTextTokenMS",
+      label: "首字响应",
+      value: formatDuration(props.result?.firstTextTokenMS),
+    },
+    {
+      key: "totalDurationMS",
+      label: "总耗时",
+      value: formatDuration(props.result?.totalDurationMS),
+    },
+    {
+      key: "outputTokens",
+      label: "输出 TOKEN",
+      value: String(Math.max(0, Math.round(Number(props.result?.outputTokens) || 0))),
+    },
+    {
+      key: "tokensPerSecond",
+      label: "速度",
+      value: `${roundedTokensPerSecond.value} t/s`,
+    },
+  ];
+});
+
+const metricLabelClass = computed(() => (
+  props.compact
+    ? "text-[9px] uppercase tracking-[0.08em] text-[#767676] leading-[12px]"
+    : "text-[10px] uppercase tracking-[0.08em] text-[#767676] leading-[13px]"
+));
+
+const metricValueClass = computed(() => (
+  props.compact
+    ? "mt-[5px] text-[13px] font-semibold leading-[16px] text-[#eaeaea]"
+    : "mt-[6px] text-[14px] font-semibold leading-[17px] text-[#eaeaea]"
+));
 </script>
 
 <template>
@@ -110,7 +150,7 @@ const summaryClass = computed(() => {
             {{ title }}
           </div>
           <div v-if="rawResponseText" class="center-row gap-1 text-[11px] text-[#8f8f8f]">
-            <span>原始返回</span>
+            <span>{{ detailLabel }}</span>
             <Tooltip :content="rawResponseText" copyable />
           </div>
         </div>
@@ -118,35 +158,25 @@ const summaryClass = computed(() => {
           {{ summaryText }}
         </div>
       </div>
-      <span
-        v-if="stale"
-        class="shrink-0 rounded-[999px] border border-[#8a6d1a] px-2 py-1 text-xs text-[#f6d77a]"
-      >
-        需重测
-      </span>
-    </div>
-
-    <div v-if="stale" class="mt-2 text-xs text-[#f6d77a]">
-      配置已变更，请重新测试
     </div>
 
     <div
       v-if="showMetrics && normalizedStatus === 'success'"
-      class="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2"
+      class="mt-3 grid grid-cols-2 gap-[7px]"
     >
-      <div class="rounded-[8px] bg-[#1c1c1c] px-3 py-2">
-        <div class="text-[11px] uppercase tracking-[0.08em] text-[#666]">总耗时</div>
-        <div class="mt-1 text-sm text-[#d4d4d4]">{{ formatDuration(result?.totalDurationMS) }}</div>
-      </div>
-      <div class="rounded-[8px] bg-[#1c1c1c] px-3 py-2">
-        <div class="text-[11px] uppercase tracking-[0.08em] text-[#666]">输出 Token</div>
-        <div class="mt-1 text-sm text-[#d4d4d4]">{{ result?.outputTokens ?? 0 }}</div>
+      <div
+        v-for="metric in metricItems"
+        :key="metric.key"
+        class="flex min-h-[50px] flex-col justify-between rounded-[7px] border border-white/5 bg-[#1f1f1f] px-[8px] py-[7px]"
+      >
+        <div :class="metricLabelClass">{{ metric.label }}</div>
+        <div :class="metricValueClass">{{ metric.value }}</div>
       </div>
     </div>
 
     <div
       v-if="normalizedStatus === 'success' && result?.tokensEstimated"
-      class="mt-2 text-xs text-[#8f8f8f]"
+      class="mt-2 text-[10px] leading-[14px] text-[#8f8f8f]"
     >
       输出 Token 为估算值
     </div>

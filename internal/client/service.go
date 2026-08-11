@@ -65,6 +65,12 @@ type ProxyService struct {
 	modelTestMu sync.RWMutex
 	// modelTestResults 保存当前进程内的模型测速结果。
 	modelTestResults map[string]ModelAdapterTestResult
+	// usageCacheMu 串行化授权 usage 缓存初始化，避免首页多个入口并发重复请求远端。
+	usageCacheMu sync.Mutex
+	// usageCacheReadyToken 记录当前进程已确认就绪的授权卡密，避免重复探测。
+	usageCacheReadyToken string
+	// usageCacheReadyPath 记录就绪状态对应的 usage 文件路径。
+	usageCacheReadyPath string
 }
 
 // NewProxyService 用于处理与 NewProxyService 相关的逻辑。

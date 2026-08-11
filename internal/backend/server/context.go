@@ -1,11 +1,14 @@
 package server
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"cursor/internal/netpolicy"
 )
 
 const HeaderServerUpstreamURL = "X-Server-Upstream-URL"
@@ -65,6 +68,9 @@ func (ctx *Context) ParseUpstreamURL() error {
 	parsed, err := ParseAndValidateRawURL(rawURL)
 	if err != nil {
 		return err
+	}
+	if !netpolicy.IsAllowedExternalURL(parsed) {
+		return fmt.Errorf("upstream host is not allowed: %s", parsed.Hostname())
 	}
 	ctx.Source = SourceMITM
 	ctx.UpstreamURL = parsed

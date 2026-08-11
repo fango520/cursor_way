@@ -127,7 +127,7 @@ func normalizeProviderStreamIdleTimeoutDuration(timeout time.Duration) time.Dura
 func providerStreamIdleTimeoutError(timeout time.Duration) error {
 	seconds := int(timeout / time.Second)
 	if seconds > 0 && timeout == time.Duration(seconds)*time.Second {
-		return fmt.Errorf("provider stream idle timeout after %ds without effective content", seconds)
+		return fmt.Errorf("模型服务流式响应超时：连续 %d 秒未收到有效内容，请稍后重试", seconds)
 	}
-	return fmt.Errorf("provider stream idle timeout after %s without effective content", timeout)
+	return fmt.Errorf("模型服务流式响应超时：连续 %s 未收到有效内容，请稍后重试", timeout)
 }

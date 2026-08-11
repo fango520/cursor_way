@@ -65,6 +65,9 @@ func (s *ProxyService) StartProxy() (ProxyState, error) {
 	if err != nil {
 		return fail("load_user_config", err)
 	}
+	if err := s.ensureActiveLicenseForService(); err != nil {
+		return fail("check_license", err)
+	}
 	if err := s.ensureBackendHost(); err != nil {
 		return fail("ensure_backend_host", err)
 	}
@@ -102,11 +105,12 @@ func (s *ProxyService) StartProxy() (ProxyState, error) {
 	if err := s.ApplyCursorSettings(); err != nil {
 		stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer stopCancel()
+		cleanupErr := s.ClearCursorSettings()
 		if s.proxy != nil {
-			_ = s.proxy.Stop(stopCtx)
+			cleanupErr = errors.Join(cleanupErr, s.proxy.Stop(stopCtx))
 		}
-		_ = s.backendHost.Stop(stopCtx)
-		startErr := fmt.Errorf("服务已启动，但注入 Cursor 配置失败: %w", err)
+		cleanupErr = errors.Join(cleanupErr, s.backendHost.Stop(stopCtx))
+		startErr := errors.Join(fmt.Errorf("服务已启动，但注入 Cursor 配置失败: %w", err), cleanupErr)
 		logger.Errorf("start service failed step=apply_cursor_settings err=%v", startErr)
 		s.setLastError(startErr)
 		s.emitState()
@@ -136,15 +140,17 @@ func (s *ProxyService) StopProxy() (ProxyState, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	if err := s.ClearCursorSettings(); err != nil {
+		return fail("clear_cursor_settings", err)
+	}
 	if s.proxy != nil && s.proxy.IsRunning() {
 		logger.Infof("stopping mitm proxy listen_addr=%s", s.proxy.Snapshot().ListenAddr)
 		if err := s.proxy.Stop(ctx); err != nil {
 			return fail("stop_mitm_proxy", err)
 		}
 	}
-
-	if err := s.ClearCursorSettings(); err != nil {
-		return fail("clear_cursor_settings", err)
+	if err := s.ClearRuntimeModelAdapters(); err != nil {
+		return fail("clear_runtime_model_adapters", err)
 	}
 	if s.backendHost != nil {
 		logger.Infof("stopping embedded backend listen_addr=%s", s.backendHost.ListenAddr())
@@ -252,13 +258,13 @@ func (s *ProxyService) ShutdownForQuit() {
 	defer cancel()
 	var finalErr error
 
-	if s.proxy != nil {
-		if err := s.proxy.Stop(ctx); err != nil && !errors.Is(err, context.Canceled) {
-			finalErr = err
-		}
-	}
 	if err := s.ClearCursorSettings(); err != nil {
 		finalErr = errors.Join(finalErr, err)
+	}
+	if s.proxy != nil {
+		if err := s.proxy.Stop(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			finalErr = errors.Join(finalErr, err)
+		}
 	}
 	if s.backendHost != nil {
 		if err := s.backendHost.Stop(ctx); err != nil && !errors.Is(err, context.Canceled) {
@@ -267,6 +273,7 @@ func (s *ProxyService) ShutdownForQuit() {
 	}
 	if finalErr != nil {
 		s.setLastError(finalErr)
+		logger.Errorf("application local shutdown cleanup failed err=%v", finalErr)
 	}
 }
 

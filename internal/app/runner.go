@@ -10,6 +10,7 @@ import (
 	"net"
 	goruntime "runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"cursor/internal/ads"
@@ -26,7 +27,6 @@ import (
 	"cursor/internal/logger"
 	"cursor/internal/mitm"
 	"cursor/internal/netproxy"
-	"cursor/internal/updater"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -34,9 +34,7 @@ import (
 
 const (
 	// appName 表示当前模块中的 appName 状态值。
-	appName = "Cursor助手"
-	// adRefreshInterval 表示后台广告拉取间隔。
-	adRefreshInterval = 3 * time.Minute
+	appName = "cursor way"
 )
 
 // EmbeddedResources 定义了当前模块中的 EmbeddedResources 类型。
@@ -55,10 +53,6 @@ func init() {
 	application.RegisterEvent[bridge.UserConfig]("user-config:changed")
 	application.RegisterEvent[bridge.ModelAdapterTestResultsPayload]("model-adapter-test:updated")
 	application.RegisterEvent[bridge.AdRuntime](ads.EventUpdated)
-	application.RegisterEvent[updater.StatePayload](updater.EventState)
-	application.RegisterEvent[updater.ProgressPayload](updater.EventProgress)
-	application.RegisterEvent[updater.ReadyPayload](updater.EventReady)
-	application.RegisterEvent[updater.ErrorPayload](updater.EventError)
 }
 
 // Run 用于处理与 Run 相关的逻辑。
@@ -84,7 +78,7 @@ func Run(resources EmbeddedResources) error {
 	if cfg, err := proxyService.LoadUserConfig(); err == nil {
 		adAssetBaseURL = browserReachableLoopbackBaseURL(cfg.BackendListenAddr)
 	}
-	metricsService := bridge.NewMetricsService()
+	metricsService := bridge.NewMetricsService(proxyService)
 	windowService := bridge.NewWindowService()
 	adCore := ads.NewService(ads.Options{
 		StoreRoot:    appdata.AdsRootPath(),
@@ -96,6 +90,7 @@ func Run(resources EmbeddedResources) error {
 			if err := appdata.EnsureAssistantHome(); err != nil {
 				return ads.MetricsSnapshot{}, err
 			}
+			_ = proxyService.EnsureUsageCacheForCurrentLicense()
 			summary, err := historymetrics.LoadUsageSummary(appdata.UsageFilePath())
 			if err != nil {
 				return ads.MetricsSnapshot{}, err
@@ -117,10 +112,16 @@ func Run(resources EmbeddedResources) error {
 		},
 	})
 	adService := bridge.NewAdService(adCore)
-	var updateManager *updater.Manager
 
 	var mainWindow *application.WebviewWindow
-	adRefreshCtx, stopAdRefresh := context.WithCancel(context.Background())
+	var showMainWindow func()
+
+	var shutdownOnce sync.Once
+	shutdownForQuit := func() {
+		shutdownOnce.Do(func() {
+			proxyService.ShutdownForQuit()
+		})
+	}
 
 	app := application.New(application.Options{
 		Name:        appName,
@@ -139,17 +140,15 @@ func Run(resources EmbeddedResources) error {
 			ApplicationShouldTerminateAfterLastWindowClosed: false,
 		},
 		OnShutdown: func() {
-			stopAdRefresh()
-			if updateManager != nil {
-				updateManager.Shutdown()
-			}
-			proxyService.ShutdownForQuit()
+			shutdownForQuit()
 		},
 		SingleInstance: &application.SingleInstanceOptions{
-			UniqueID: "com.cursor-assistant.single-instance",
+			UniqueID: "com.cursor-way.single-instance",
 			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
-				logger.Infof("检测到实例请求，已忽略")
-				// 不激活窗口，避免干扰用户工作
+				logger.Infof("检测到实例请求，显示已有窗口")
+				if showMainWindow != nil {
+					showMainWindow()
+				}
 			},
 		},
 	})
@@ -169,48 +168,14 @@ func Run(resources EmbeddedResources) error {
 		}
 		app.Event.Emit(ads.EventUpdated, runtimeState)
 	}
-	refreshAd := func(ctx context.Context) {
-		if ctx == nil {
-			ctx = context.Background()
-		}
-		runtimeState, changed, err := adCore.Refresh(ctx)
-		if err != nil || !changed {
-			return
-		}
-		app.Event.Emit(ads.EventUpdated, runtimeState)
-	}
-	refreshAdAsync := func() {
-		go func() {
-			refreshAd(context.Background())
-		}()
-	}
-	startAdRefreshLoop := func(ctx context.Context) {
-		go func() {
-			refreshAd(ctx)
-			ticker := time.NewTicker(adRefreshInterval)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case <-ticker.C:
-					refreshAd(ctx)
-				}
-			}
-		}()
-	}
-
-	updateManager = updater.NewManager(app)
-
 	windowService.SetApp(app)
-	windowService.SetUpdater(updateManager)
 
 	mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:               appName,
-		Width:               700,
-		Height:              520,
-		MinWidth:            640,
-		MinHeight:           480,
+		Width:               322,
+		Height:              668,
+		MinWidth:            322,
+		MinHeight:           668,
 		DisableResize:       false,
 		Frameless:           goruntime.GOOS == "windows",
 		URL:                 "/",
@@ -247,11 +212,8 @@ func Run(resources EmbeddedResources) error {
 		window.Hide()
 		e.Cancel()
 	})
-	window.RegisterHook(events.Common.WindowFocus, func(e *application.WindowEvent) {
-		refreshAdAsync()
-	})
 
-	showMainWindow := func() {
+	showMainWindow = func() {
 		window.Show().Focus()
 	}
 	toggleMainWindow := func() {
@@ -268,9 +230,6 @@ func Run(resources EmbeddedResources) error {
 	menu.AddSeparator()
 	startItem := menu.Add("启动服务")
 	stopItem := menu.Add("停止服务")
-	menu.Add("检查更新").OnClick(func(ctx *application.Context) {
-		updateManager.CheckNow(true)
-	})
 	menu.AddSeparator()
 	menu.Add("显示窗口").OnClick(func(ctx *application.Context) {
 		showMainWindow()
@@ -280,7 +239,7 @@ func Run(resources EmbeddedResources) error {
 	})
 	menu.AddSeparator()
 	menu.Add("退出").OnClick(func(ctx *application.Context) {
-		proxyService.ShutdownForQuit()
+		shutdownForQuit()
 		app.Quit()
 	})
 
@@ -304,20 +263,7 @@ func Run(resources EmbeddedResources) error {
 	})
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(event *application.ApplicationEvent) {
 		logger.Infof("应用版本：v%s", buildinfo.CurrentVersion())
-		updateManager.Start()
-		startAdRefreshLoop(adRefreshCtx)
-		go func() {
-			logger.Infof("application started, begin auto start service in background")
-			if _, err := proxyService.StartProxy(); err != nil {
-				logger.Errorf("自动启动服务失败: %v", err)
-			} else {
-				state := proxyService.GetState()
-				if refreshAdAssetBaseURL() {
-					refreshAdRuntime()
-				}
-				logger.Infof("代理已自动启动: %s", state.ProxyListenAddr)
-			}
-		}()
+		refreshTray()
 	})
 
 	startItem.OnClick(func(ctx *application.Context) {

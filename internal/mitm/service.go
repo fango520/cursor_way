@@ -19,6 +19,7 @@ import (
 
 	"cursor/internal/certs"
 	"cursor/internal/logger"
+	"cursor/internal/netpolicy"
 	"cursor/internal/netproxy"
 
 	"github.com/elazarl/goproxy"
@@ -417,13 +418,17 @@ func (s *ProxyServer) newGoproxyHandler() *goproxy.ProxyHttpServer {
 		}
 	}
 	proxy.OnRequest().HandleConnect(goproxy.FuncHttpsHandler(func(host string, ctx *goproxy.ProxyCtx) (*goproxy.ConnectAction, string) {
-		if mitmAction == nil || !isWhitelistedRelayHost(host) {
-			return goproxy.OkConnect, host
+		if !netpolicy.IsAllowedExternalHost(host) {
+			return goproxy.RejectConnect, host
 		}
-		return mitmAction, host
+		if mitmAction != nil && isWhitelistedRelayHost(host) {
+			return mitmAction, host
+		}
+		return goproxy.OkConnect, host
 	}))
 
-	// MITM 解密后：Cursor 白名单域名转发到 backend server，其余请求由 goproxy 直连回源。
+	// MITM 解密后：Cursor 原生接口转发到 backend，其余仅允许的服务直连；
+	// 其它域名直接拒绝，避免代理成为任意外联通道。
 	proxy.OnRequest().DoFunc(func(req *http.Request, _ *goproxy.ProxyCtx) (*http.Request, *http.Response) {
 		req.Header.Del(HeaderServerUpstreamURL)
 
@@ -445,7 +450,10 @@ func (s *ProxyServer) newGoproxyHandler() *goproxy.ProxyHttpServer {
 			return req, resp
 		}
 
-		return req, nil
+		if netpolicy.IsAllowedExternalHost(host) {
+			return req, nil
+		}
+		return req, goproxy.NewResponse(req, goproxy.ContentTypeText, http.StatusForbidden, "external host is not allowed")
 	})
 	return proxy
 }

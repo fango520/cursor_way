@@ -4,6 +4,7 @@ import {
   SaveUserConfig,
   StartProxy,
   StopProxy,
+  QueryUsageRecords,
 } from "@bindings/cursor/internal/bridge/proxyservice.js";
 import {
   GetAdRuntime,
@@ -11,10 +12,8 @@ import {
 } from "@bindings/cursor/internal/bridge/adservice.js";
 import { GetHomeMetricsSummary } from "@bindings/cursor/internal/bridge/metricsservice.js";
 import {
-  CheckForUpdates,
   GetAppVersion,
   GetFooterAuthorInfo,
-  InstallReadyUpdate,
   GetModelEditorContext,
   OpenConfigWindow,
   OpenFooterAuthorHome,
@@ -26,6 +25,7 @@ import { Call } from "@wailsio/runtime";
 
 const API_LOG_PREFIX = "[clientApi]";
 const PROXY_SERVICE_NAME = "cursor/internal/bridge.ProxyService";
+const WINDOW_SERVICE_NAME = "cursor/internal/bridge.WindowService";
 
 function logSuccess(name, payload, result) {
   console.log(`${API_LOG_PREFIX} ${name} response`, {
@@ -72,8 +72,52 @@ export function getAgentRunModeStatus() {
   );
 }
 
+export function runNetworkDiagnostics() {
+  return withApiLogging("RunNetworkDiagnostics", undefined, () =>
+    Call.ByName(`${PROXY_SERVICE_NAME}.RunNetworkDiagnostics`),
+  );
+}
+
+export function activateLicense(code) {
+  return withApiLogging("ActivateLicense", { code }, () =>
+    Call.ByName(`${PROXY_SERVICE_NAME}.ActivateLicense`, { code }),
+  );
+}
+
+export function deactivateLicense() {
+  return withApiLogging("DeactivateLicense", undefined, () =>
+    Call.ByName(`${PROXY_SERVICE_NAME}.DeactivateLicense`),
+  );
+}
+
+export function unbindLicenseDevice(code) {
+  return withApiLogging("UnbindLicenseDevice", { code }, () =>
+    Call.ByName(`${PROXY_SERVICE_NAME}.UnbindLicenseDevice`, { code }),
+  );
+}
+
+export function syncLicense(licenseToken = "", options = {}) {
+  const payload = {
+    ...(licenseToken ? { licenseToken } : {}),
+    ...(options?.refreshUsage ? { refreshUsage: true } : {}),
+  };
+  return withApiLogging("SyncLicense", payload, () =>
+    Call.ByName(`${PROXY_SERVICE_NAME}.SyncLicense`, payload),
+  );
+}
+
+export function selectLicenseModelGroup(groupId) {
+  return withApiLogging("SelectLicenseModelGroup", { groupId }, () =>
+    Call.ByName(`${PROXY_SERVICE_NAME}.SelectLicenseModelGroup`, { groupId }),
+  );
+}
+
 export function getHomeMetricsSummary() {
   return withApiLogging("GetHomeMetricsSummary", undefined, () => GetHomeMetricsSummary());
+}
+
+export function queryUsageRecords(payload) {
+  return withApiLogging("QueryUsageRecords", payload, () => QueryUsageRecords(payload));
 }
 
 export function getAdRuntime() {
@@ -81,6 +125,10 @@ export function getAdRuntime() {
 }
 
 export function openAdExternalURL(url) {
+  return OpenAdExternalURL(url);
+}
+
+export function openExternalURL(url) {
   return OpenAdExternalURL(url);
 }
 
@@ -108,14 +156,6 @@ export function getFooterAuthorInfo() {
   return withApiLogging("GetFooterAuthorInfo", undefined, () => GetFooterAuthorInfo());
 }
 
-export function checkForUpdates() {
-  return withApiLogging("CheckForUpdates", undefined, () => CheckForUpdates());
-}
-
-export function installReadyUpdate() {
-  return withApiLogging("InstallReadyUpdate", undefined, () => InstallReadyUpdate());
-}
-
 export function openFooterAuthorHome() {
   return withApiLogging("OpenFooterAuthorHome", undefined, () => OpenFooterAuthorHome());
 }
@@ -127,6 +167,12 @@ export function openModelConfig() {
 export function openModelEditor(index, adapterJSON) {
   return withApiLogging("OpenModelEditorWindow", { index, adapterJSON }, () =>
     OpenModelEditorWindow(index, adapterJSON),
+  );
+}
+
+export function openRunModeGuideWindow() {
+  return withApiLogging("OpenRunModeGuideWindow", undefined, () =>
+    Call.ByName(`${WINDOW_SERVICE_NAME}.OpenRunModeGuideWindow`),
   );
 }
 

@@ -1,6 +1,7 @@
 package client
 
 import (
+	"errors"
 	"fmt"
 	goruntime "runtime"
 
@@ -37,7 +38,8 @@ func (s *ProxyService) ApplyCursorSettings() error {
 	}
 
 	if err := cursor.WriteUserProxySettings(cursor.ProxyURLFromListenAddr(s.proxy.Snapshot().ListenAddr)); err != nil {
-		return err
+		rollbackErr := s.ClearCursorSettings()
+		return errors.Join(err, rollbackErr)
 	}
 	s.setCursorSettingsApplied(true)
 	return nil
@@ -45,15 +47,37 @@ func (s *ProxyService) ApplyCursorSettings() error {
 
 // ClearCursorSettings 用于处理与 ClearCursorSettings 相关的逻辑。
 func (s *ProxyService) ClearCursorSettings() error {
+	var clearErr error
+	if err := cursor.ClearUserProxySettings(); err != nil {
+		clearErr = errors.Join(clearErr, err)
+	} else {
+		s.setCursorSettingsApplied(false)
+	}
 	if goruntime.GOOS == "darwin" {
 		if err := cursor.ClearSystemNodeExtraCACerts(); err != nil {
-			return err
+			clearErr = errors.Join(clearErr, err)
 		}
 	}
-	if err := cursor.ClearUserProxySettings(); err != nil {
+	return clearErr
+}
+
+// ClearRuntimeModelAdapters removes the remote model configuration while the
+// service is stopped. StartProxy repopulates it during the next license sync.
+func (s *ProxyService) ClearRuntimeModelAdapters() error {
+	if s == nil {
+		return nil
+	}
+	cfg, err := s.LoadUserConfig()
+	if err != nil {
 		return err
 	}
-	s.setCursorSettingsApplied(false)
+	if len(cfg.ModelAdapters) == 0 {
+		return nil
+	}
+	cfg.ModelAdapters = nil
+	if err := s.SaveUserConfig(cfg); err != nil {
+		return fmt.Errorf("clear runtime model adapters: %w", err)
+	}
 	return nil
 }
 

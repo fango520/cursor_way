@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
+	"sort"
 	"strings"
 	"time"
+
+	"cursor/internal/appdata"
 )
 
 const (
@@ -21,7 +23,23 @@ const (
 )
 
 type UsageFileStore struct {
-	path string
+}
+
+type UsageEventRecord struct {
+	EventID          string    `json:"event_id"`
+	Kind             string    `json:"kind,omitempty"`
+	Status           string    `json:"status,omitempty"`
+	At               time.Time `json:"at"`
+	RuntimeModelID   string    `json:"runtime_model_id,omitempty"`
+	RequestID        string    `json:"request_id,omitempty"`
+	ModelCallID      string    `json:"model_call_id,omitempty"`
+	ConversationID   string    `json:"conversation_id,omitempty"`
+	InputTokens      int64     `json:"input_tokens"`
+	OutputTokens     int64     `json:"output_tokens"`
+	CacheReadTokens  int64     `json:"cache_read_tokens"`
+	CacheWriteTokens int64     `json:"cache_write_tokens"`
+	TotalTokens      int64     `json:"total_tokens"`
+	UsagePresent     bool      `json:"usage_present"`
 }
 
 type usageFileDocument struct {
@@ -63,6 +81,10 @@ type usageFileEvent struct {
 	Kind             string    `json:"kind,omitempty"`
 	Status           string    `json:"status,omitempty"`
 	At               time.Time `json:"at"`
+	RuntimeModelID   string    `json:"runtime_model_id,omitempty"`
+	RequestID        string    `json:"request_id,omitempty"`
+	ModelCallID      string    `json:"model_call_id,omitempty"`
+	ConversationID   string    `json:"conversation_id,omitempty"`
 	InputTokens      int64     `json:"input_tokens"`
 	OutputTokens     int64     `json:"output_tokens"`
 	CacheReadTokens  int64     `json:"cache_read_tokens"`
@@ -84,11 +106,13 @@ type usageFileDelta struct {
 }
 
 func NewUsageFileStore(historyRoot string) *UsageFileStore {
-	return &UsageFileStore{path: filepath.Join(strings.TrimSpace(historyRoot), usageFileName)}
+	_ = historyRoot
+	return &UsageFileStore{}
 }
 
 func (store *UsageFileStore) UpsertEvent(event usageFileEvent) error {
-	if store == nil || strings.TrimSpace(store.path) == "" {
+	path := store.path()
+	if store == nil || strings.TrimSpace(path) == "" {
 		return nil
 	}
 	event.EventID = strings.TrimSpace(event.EventID)
@@ -97,6 +121,10 @@ func (store *UsageFileStore) UpsertEvent(event usageFileEvent) error {
 	}
 	event.Kind = normalizeUsageEventKind(event.Kind)
 	event.Status = strings.TrimSpace(event.Status)
+	event.RuntimeModelID = strings.TrimSpace(event.RuntimeModelID)
+	event.RequestID = strings.TrimSpace(event.RequestID)
+	event.ModelCallID = strings.TrimSpace(event.ModelCallID)
+	event.ConversationID = strings.TrimSpace(event.ConversationID)
 	if event.At.IsZero() {
 		event.At = time.Now().UTC()
 	} else {
@@ -108,16 +136,16 @@ func (store *UsageFileStore) UpsertEvent(event usageFileEvent) error {
 	event.CacheWriteTokens = nonNegativeInt64(event.CacheWriteTokens)
 	event.TotalTokens = event.InputTokens + event.OutputTokens + event.CacheReadTokens + event.CacheWriteTokens
 
-	if err := os.MkdirAll(filepath.Dir(store.path), 0o755); err != nil {
+	if err := os.MkdirAll(strings.TrimSpace(pathDir(path)), 0o755); err != nil {
 		return fmt.Errorf("create usage directory: %w", err)
 	}
-	release, err := acquireConversationLock(store.path + ".lock")
+	release, err := acquireConversationLock(path + ".lock")
 	if err != nil {
 		return err
 	}
 	defer release()
 
-	doc, err := readUsageFileDocument(store.path)
+	doc, err := readUsageFileDocument(path)
 	if err != nil {
 		return err
 	}
@@ -134,14 +162,15 @@ func (store *UsageFileStore) UpsertEvent(event usageFileEvent) error {
 	doc.EventIndex = buildUsageEventIndex(doc.RecentEvents)
 	doc.SchemaVersion = usageFileSchemaVersion
 	doc.UpdatedAt = time.Now().UTC()
-	return writeJSONFileAtomic(store.path, doc)
+	return writeJSONFileAtomic(path, doc)
 }
 
 func (store *UsageFileStore) LookupEvent(needle string) (usageFileEvent, bool, error) {
-	if store == nil || strings.TrimSpace(store.path) == "" {
+	path := store.path()
+	if store == nil || strings.TrimSpace(path) == "" {
 		return usageFileEvent{}, false, nil
 	}
-	doc, err := readUsageFileDocument(store.path)
+	doc, err := readUsageFileDocument(path)
 	if err != nil {
 		return usageFileEvent{}, false, err
 	}
@@ -183,6 +212,73 @@ func (store *UsageFileStore) LookupEvent(needle string) (usageFileEvent, bool, e
 		return aggregate, true, nil
 	}
 	return usageFileEvent{}, false, nil
+}
+
+func (store *UsageFileStore) ListRecentProviderEvents(limit int) ([]UsageEventRecord, error) {
+	path := store.path()
+	if store == nil || strings.TrimSpace(path) == "" {
+		return []UsageEventRecord{}, nil
+	}
+	doc, err := readUsageFileDocument(path)
+	if err != nil {
+		return nil, err
+	}
+	events := make([]UsageEventRecord, 0, len(doc.RecentEvents))
+	for _, event := range doc.RecentEvents {
+		if normalizeUsageEventKind(event.Kind) != usageEventKindProvider {
+			continue
+		}
+		if strings.TrimSpace(event.EventID) == "" {
+			continue
+		}
+		events = append(events, UsageEventRecord{
+			EventID:          event.EventID,
+			Kind:             event.Kind,
+			Status:           event.Status,
+			At:               event.At,
+			RuntimeModelID:   event.RuntimeModelID,
+			RequestID:        event.RequestID,
+			ModelCallID:      event.ModelCallID,
+			ConversationID:   event.ConversationID,
+			InputTokens:      event.InputTokens,
+			OutputTokens:     event.OutputTokens,
+			CacheReadTokens:  event.CacheReadTokens,
+			CacheWriteTokens: event.CacheWriteTokens,
+			TotalTokens:      event.TotalTokens,
+			UsagePresent:     event.UsagePresent,
+		})
+	}
+	sort.SliceStable(events, func(i, j int) bool {
+		left := events[i]
+		right := events[j]
+		if left.At.Equal(right.At) {
+			return strings.TrimSpace(left.EventID) > strings.TrimSpace(right.EventID)
+		}
+		return left.At.After(right.At)
+	})
+	if limit > 0 && len(events) > limit {
+		events = events[:limit]
+	}
+	return events, nil
+}
+
+func (store *UsageFileStore) path() string {
+	if store == nil {
+		return ""
+	}
+	return appdata.UsageFilePath()
+}
+
+func pathDir(path string) string {
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
+		return ""
+	}
+	index := strings.LastIndexAny(trimmed, `/\`)
+	if index < 0 {
+		return "."
+	}
+	return trimmed[:index]
 }
 
 func readUsageFileDocument(path string) (usageFileDocument, error) {

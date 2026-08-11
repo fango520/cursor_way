@@ -98,12 +98,10 @@ func buildSummaryMessage(summary string) *agentv1.AgentServerMessage {
 }
 
 // buildSummaryCompletedMessage 构造摘要完成消息。
-// field 11 在 legacy aiserver 协议里会被客户端按 GetThoughtAnnotationRequest 解码，
-// 所以这里需要把 request_id 写入 field 1，驱动客户端继续查询 "Chat context summarized" 注解。
-func buildSummaryCompletedMessage(requestID string) *agentv1.AgentServerMessage {
+func buildSummaryCompletedMessage(hookMessage string) *agentv1.AgentServerMessage {
 	var message *string
-	if strings.TrimSpace(requestID) != "" {
-		value := strings.TrimSpace(requestID)
+	if strings.TrimSpace(hookMessage) != "" {
+		value := strings.TrimSpace(hookMessage)
 		message = &value
 	}
 	return &agentv1.AgentServerMessage{
@@ -241,6 +239,22 @@ func buildCheckpointMessage(state *agentv1.ConversationStateStructure) *agentv1.
 	return &agentv1.AgentServerMessage{
 		Message: &agentv1.AgentServerMessage_ConversationCheckpointUpdate{
 			ConversationCheckpointUpdate: cloned,
+		},
+	}
+}
+
+func buildSetCheckpointBlobMessage(id uint32, blob CheckpointBlob) *agentv1.AgentServerMessage {
+	return &agentv1.AgentServerMessage{
+		Message: &agentv1.AgentServerMessage_KvServerMessage{
+			KvServerMessage: &agentv1.KvServerMessage{
+				Id: id,
+				Message: &agentv1.KvServerMessage_SetBlobArgs{
+					SetBlobArgs: &agentv1.SetBlobArgs{
+						BlobId:   append([]byte(nil), blob.ID...),
+						BlobData: append([]byte(nil), blob.Data...),
+					},
+				},
+			},
 		},
 	}
 }

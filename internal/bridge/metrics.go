@@ -19,17 +19,22 @@ type HomeMetricsSummary struct {
 }
 
 // MetricsService 定义首页统计相关的 Wails service。
-type MetricsService struct{}
+type MetricsService struct {
+	proxy *ProxyService
+}
 
 // NewMetricsService 创建首页统计 service。
-func NewMetricsService() *MetricsService {
-	return &MetricsService{}
+func NewMetricsService(proxy *ProxyService) *MetricsService {
+	return &MetricsService{proxy: proxy}
 }
 
 // GetHomeMetricsSummary 返回首页展示的全量历史统计摘要。
 func (service *MetricsService) GetHomeMetricsSummary() (HomeMetricsSummary, error) {
 	if err := appdata.EnsureAssistantHome(); err != nil {
 		return HomeMetricsSummary{}, err
+	}
+	if service != nil && service.proxy != nil {
+		_ = service.proxy.EnsureUsageCacheForCurrentLicense()
 	}
 
 	summary, err := historymetrics.LoadUsageSummary(appdata.UsageFilePath())

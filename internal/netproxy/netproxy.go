@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"cursor/internal/logger"
+	"cursor/internal/netpolicy"
 
 	"golang.org/x/net/http/httpproxy"
 )
@@ -32,7 +33,7 @@ var (
 // proxy resolution as clients created through this package.
 func InstallDefaultTransport() {
 	installOnce.Do(func() {
-		http.DefaultTransport = NewTransport(nil)
+		http.DefaultTransport = newAllowlistTransport(NewTransport(nil))
 		defaultResolver.logCurrentSnapshot("default transport installed")
 	})
 }
@@ -41,9 +42,30 @@ func InstallDefaultTransport() {
 // settings while preserving the caller's timeout choice.
 func NewHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{
-		Transport: NewTransport(nil),
+		Transport: newAllowlistTransport(NewTransport(nil)),
 		Timeout:   timeout,
 	}
+}
+
+type allowlistTransport struct {
+	base http.RoundTripper
+}
+
+func newAllowlistTransport(base http.RoundTripper) http.RoundTripper {
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return &allowlistTransport{base: base}
+}
+
+func (transport *allowlistTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request == nil || request.URL == nil {
+		return nil, fmt.Errorf("outbound request URL is required")
+	}
+	if !netpolicy.IsAllowedExternalURL(request.URL) {
+		return nil, fmt.Errorf("outbound host is not allowed: %s", request.URL.Hostname())
+	}
+	return transport.base.RoundTrip(request)
 }
 
 // NewTransport clones the given transport and installs proxy resolution on it.

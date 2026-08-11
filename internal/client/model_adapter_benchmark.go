@@ -3,13 +3,10 @@ package client
 import (
 	"context"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"io"
 	"math"
-	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,17 +17,17 @@ import (
 	modeladapter "cursor/internal/backend/agent/model"
 	serverconfig "cursor/internal/backend/server/config"
 	"cursor/internal/modelchannel"
+	"cursor/internal/neterrors"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 const (
-	modelAdapterTestUpdatedEvent      = "model-adapter-test:updated"
-	modelAdapterTestPrompt            = "Output the numbers 1 through 120 separated by a single space. No commas, no newlines, no explanation."
-	modelAdapterTestTimeout           = 45 * time.Second
-	modelAdapterTestDefaultMaxTokens  = 65_536
-	modelAdapterTestEmptyTextError    = "未收到文本输出，无法计算测速结果"
-	modelAdapterTestMaxErrorBodyBytes = 8192
+	modelAdapterTestUpdatedEvent     = "model-adapter-test:updated"
+	modelAdapterTestPrompt           = "Output the numbers 1 through 120 separated by a single space. No commas, no newlines, no explanation."
+	modelAdapterTestTimeout          = 45 * time.Second
+	modelAdapterTestDefaultMaxTokens = 65_536
+	modelAdapterTestEmptyTextError   = "未收到文本输出，无法计算测速结果"
 )
 
 type ModelAdapterTestStatus string
@@ -451,69 +448,6 @@ func buildModelAdapterTestSummaryText(result ModelAdapterTestResult) string {
 	return fmt.Sprintf("%d t/s | 首字 %s", int(math.Round(maxFloat64(result.TokensPerSecond, 0))), formatModelAdapterTestDuration(result.FirstTextTokenMS))
 }
 
-func buildModelAdapterHTTPStatusError(prefix string, resp *http.Response) error {
-	if resp == nil {
-		return fmt.Errorf("%s response is nil", strings.TrimSpace(prefix))
-	}
-	limitedBody, err := io.ReadAll(io.LimitReader(resp.Body, modelAdapterTestMaxErrorBodyBytes))
-	if err != nil {
-		if retrySummary := modeladapter.ProviderRetryAttemptSummary(resp); retrySummary != "" {
-			return fmt.Errorf("%s status=%d %s body_read_error=%v", strings.TrimSpace(prefix), resp.StatusCode, retrySummary, err)
-		}
-		return fmt.Errorf("%s status=%d body_read_error=%v", strings.TrimSpace(prefix), resp.StatusCode, err)
-	}
-	retrySummary := modeladapter.ProviderRetryAttemptSummary(resp)
-	bodyText := strings.TrimSpace(string(limitedBody))
-	if bodyText == "" {
-		if retrySummary != "" {
-			return fmt.Errorf("%s status=%d %s", strings.TrimSpace(prefix), resp.StatusCode, retrySummary)
-		}
-		return fmt.Errorf("%s status=%d", strings.TrimSpace(prefix), resp.StatusCode)
-	}
-	if retrySummary != "" {
-		return fmt.Errorf("%s status=%d %s body=%s", strings.TrimSpace(prefix), resp.StatusCode, retrySummary, bodyText)
-	}
-	return fmt.Errorf("%s status=%d body=%s", strings.TrimSpace(prefix), resp.StatusCode, bodyText)
-}
-
-func buildModelAdapterProviderBodyError(prefix string, body []byte) error {
-	var payload map[string]any
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil
-	}
-	errorValue, ok := payload["error"]
-	if !ok || errorValue == nil {
-		return nil
-	}
-	message := ""
-	details := make([]string, 0, 2)
-	switch value := errorValue.(type) {
-	case string:
-		message = strings.TrimSpace(value)
-	case map[string]any:
-		message = strings.TrimSpace(fmt.Sprint(value["message"]))
-		if errorType := strings.TrimSpace(fmt.Sprint(value["type"])); errorType != "" && errorType != "<nil>" {
-			details = append(details, "type="+errorType)
-		}
-		if code := strings.TrimSpace(fmt.Sprint(value["code"])); code != "" && code != "<nil>" {
-			details = append(details, "code="+code)
-		}
-	default:
-		message = strings.TrimSpace(fmt.Sprint(value))
-	}
-	if message == "" || message == "<nil>" {
-		message = "provider returned error response"
-	}
-	summary := strings.TrimSpace(prefix)
-	if summary == "" {
-		summary = "model adapter"
-	}
-	if len(details) > 0 {
-		return fmt.Errorf("%s provider error %s: %s", summary, strings.Join(details, " "), message)
-	}
-	return fmt.Errorf("%s provider error: %s", summary, message)
-}
-
 func modelAdapterTestErrorMessage(err error) string {
 	if err == nil {
 		return ""
@@ -523,9 +457,12 @@ func modelAdapterTestErrorMessage(err error) string {
 		return "模型测试失败"
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return "模型测试超时，请稍后重试"
+		return "模型测试超时：45 秒内未完成响应，请检查网络或稍后重试。"
 	}
-	return message
+	if networkMessage := neterrors.TransportMessage(err); networkMessage != "" {
+		return networkMessage
+	}
+	return neterrors.SanitizeText(message)
 }
 
 func buildModelAdapterTestErrorSummary(err error) string {
@@ -533,16 +470,20 @@ func buildModelAdapterTestErrorSummary(err error) string {
 		return "测试失败"
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
-		return "测试超时"
+		return "模型测试超时：45 秒内未完成响应"
 	}
 	message := strings.TrimSpace(err.Error())
 	switch {
 	case strings.Contains(message, modelAdapterTestEmptyTextError):
-		return "无正文返回"
+		return "模型响应异常：未收到可用正文"
 	case strings.Contains(strings.ToLower(message), "context canceled"):
 		return "测试已停止"
+	case neterrors.TransportMessage(err) != "":
+		return neterrors.TransportMessage(err)
+	case strings.Contains(message, "HTTP ") || strings.Contains(message, "模型服务"):
+		return neterrors.SanitizeText(message)
 	default:
-		return "测试失败"
+		return "模型测试失败：请查看安全详情定位配置或服务问题"
 	}
 }
 

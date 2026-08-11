@@ -1,17 +1,43 @@
 <script setup>
 import Button from "@/components/ui/Button.vue";
+import { computed } from "vue";
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
   title: { type: String, default: "提示" },
   content: { type: String, default: "" },
+  tone: {
+    type: String,
+    default: "default",
+    validator: (value) => ["default", "error", "success"].includes(value),
+  },
   confirmText: { type: String, default: "确定" },
   cancelText: { type: String, default: "取消" },
   showCancel: { type: Boolean, default: true },
   confirmDisabled: { type: Boolean, default: false },
+  bodyActionText: { type: String, default: "" },
+  bodyActionDisabled: { type: Boolean, default: false },
 });
 
-const emit = defineEmits(["update:visible", "confirm", "cancel"]);
+const toneClasses = computed(() => ({
+  error: "modal-tone-error",
+  success: "modal-tone-success",
+}[props.tone] || "modal-tone-default"));
+
+const displayContent = computed(() => {
+  if (props.content.trim()) {
+    return props.content;
+  }
+  if (props.tone === "success") {
+    return "操作已成功完成";
+  }
+  if (props.tone === "error") {
+    return "操作失败，请稍后重试";
+  }
+  return "暂无内容";
+});
+
+const emit = defineEmits(["update:visible", "confirm", "cancel", "body-action"]);
 
 function handleConfirm() {
   emit("confirm");
@@ -21,6 +47,10 @@ function handleConfirm() {
 function handleCancel() {
   emit("cancel");
   emit("update:visible", false);
+}
+
+function handleBodyAction() {
+  emit("body-action");
 }
 
 function onMaskClick() {
@@ -33,26 +63,37 @@ function onMaskClick() {
     <Transition name="modal-mask">
       <div
         v-show="visible"
-        class="modal-mask-layer fixed inset-0 z-999 flex items-center justify-center bg-black/50 p-4 "
+        class="modal-mask-layer fixed inset-0 z-999 flex items-center justify-center bg-black/65 p-[18px] backdrop-blur-[2px]"
         @click.self="onMaskClick"
       >
         <Transition name="modal-content">
           <div
             v-show="visible"
-            class="relative z-10 w-full max-w-[360px] overflow-hidden rounded-[8px] p-px shadow-[0_25px_50px_-12px_rgba(0,0,0,0.6)]"
-            style="background: linear-gradient(to bottom, #656565 0%, #3A3A3A 10px, #3A3A3A 100%);"
+            class="relative z-10 w-full max-w-[294px] overflow-hidden rounded-[10px] border border-[var(--cw-border-strong)] bg-[var(--cw-panel)] shadow-[var(--cw-shadow-popover)]"
+            :class="toneClasses"
             @click.stop
           >
-            <div class="rounded-[7px] bg-[#292929] p-5">
-              <h3 class="mb-3 text-base font-medium text-white">
+            <div class="px-[16px] pb-[14px] pt-[15px]">
+              <h3 class="mb-[8px] text-[14px] font-semibold leading-[20px] text-[var(--cw-text)]">
                 {{ title }}
               </h3>
-              <p class="mb-5 max-h-[55vh] overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-[#a3a3a3]">
-                {{ content }}
+              <p class="mb-[10px] max-h-[380px] overflow-y-auto whitespace-pre-wrap text-[12px] leading-[20px] text-[var(--cw-text-muted)]">
+                {{ displayContent }}
               </p>
-              <div class="flex justify-end gap-2">
-                <Button v-if="showCancel" variant="default" @click="handleCancel">{{ cancelText }}</Button>
-                <Button variant="primary" :disabled="confirmDisabled" @click="handleConfirm">{{ confirmText }}</Button>
+              <div class="flex items-center justify-between gap-[8px] border-t border-[var(--cw-border)] pt-[12px]">
+                <Button
+                  v-if="bodyActionText"
+                  variant="warning"
+                  :disabled="bodyActionDisabled"
+                  @click="handleBodyAction"
+                >
+                  {{ bodyActionText }}
+                </Button>
+                <span v-else class="min-w-0 flex-1"></span>
+                <div class="flex justify-end gap-[8px]">
+                  <Button v-if="showCancel" variant="default" @click="handleCancel">{{ cancelText }}</Button>
+                  <Button variant="primary" :disabled="confirmDisabled" @click="handleConfirm">{{ confirmText }}</Button>
+                </div>
               </div>
             </div>
           </div>
@@ -65,7 +106,7 @@ function onMaskClick() {
 <style scoped>
 .modal-mask-enter-active,
 .modal-mask-leave-active {
-  transition: opacity 0.25s ease, backdrop-filter 0.25s ease;
+  transition: opacity 0.2s ease, backdrop-filter 0.2s ease;
 }
 .modal-mask-enter-from,
 .modal-mask-leave-to {
@@ -75,11 +116,53 @@ function onMaskClick() {
 
 .modal-content-enter-active,
 .modal-content-leave-active {
-  transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1), transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .modal-content-enter-from,
 .modal-content-leave-to {
   opacity: 0;
-  transform: scale(0.9) translateY(-10px);
+  transform: scale(0.96) translateY(-8px);
+}
+</style>
+
+<style scoped>
+.modal-tone-error {
+  border-color: rgba(239, 68, 68, 0.48);
+}
+
+.modal-tone-error h3 {
+  color: #ff6b6b;
+}
+
+.modal-tone-error :deep(.cw-button-primary) {
+  border-color: #dc3f45;
+  background: #dc3f45;
+}
+
+.modal-tone-success {
+  border-color: rgba(34, 197, 94, 0.48);
+}
+
+.modal-tone-success h3 {
+  color: #40d47e;
+}
+
+.modal-tone-success :deep(.cw-button-primary) {
+  border-color: #16a460;
+  background: #16a460;
+}
+
+.modal-tone-default :deep(.cw-button-warning),
+.modal-tone-error :deep(.cw-button-warning),
+.modal-tone-success :deep(.cw-button-warning) {
+  border-color: #d97706;
+  background: #d97706;
+  color: #fff7ed;
+}
+
+.modal-tone-default :deep(.cw-button-warning:hover:not(:disabled)),
+.modal-tone-error :deep(.cw-button-warning:hover:not(:disabled)),
+.modal-tone-success :deep(.cw-button-warning:hover:not(:disabled)) {
+  background: #ea8c13;
 }
 </style>

@@ -677,7 +677,7 @@ func (service *Service) decodeInboundIntent(requestID string, message *agentv1.A
 		intent.Kind = "kv_result"
 		intent.KVClientMessage = message.GetKvClientMessage()
 	case "client_heartbeat":
-		intent.Kind = "metadata"
+		intent.Kind = "client_heartbeat"
 	default:
 		return InboundIntent{}, fmt.Errorf("unsupported client message kind: %s", clientKind)
 	}
@@ -706,7 +706,7 @@ func (service *Service) handleRunIntent(intent InboundIntent) error {
 	if rewindDecision.Apply {
 		service.logRunRewindDecision(intent.RequestID, intent.ConversationID, "rewind_detected", rewindDecision)
 		turnSeq = rewindDecision.TargetTurnSeq
-		initialEntries, err = buildRunEntries(intent, effectiveMode, turnSeq)
+		initialEntries, err = buildRunEntries(intent, effectiveMode, turnSeq, rewindDecision.PrefixEntries)
 		if err != nil {
 			return err
 		}
@@ -930,6 +930,11 @@ func (service *Service) handleExecResult(intent InboundIntent) error {
 			Message: buildShellOutputDeltaMessage(result.ShellOutputDelta),
 		}); err != nil {
 			return err
+		}
+		if message := buildShellToolCallDeltaMessage(pending.ToolCallID, pending.ModelCallID, result.ShellOutputDelta); message != nil {
+			if err := service.broker.Publish(intent.RequestID, StreamEvent{Message: message}); err != nil {
+				return err
+			}
 		}
 	}
 	if !result.IsTerminal {
@@ -1243,6 +1248,12 @@ func (service *Service) handleMetadataIntent(intent InboundIntent) error {
 	if !ok || stream == nil {
 		if intent.HasExplicitMode || intent.StartsRun {
 			return fmt.Errorf("metadata intent requires active request context: %s", intent.RequestID)
+		}
+		return nil
+	}
+	if strings.TrimSpace(intent.Kind) == "client_heartbeat" {
+		if err := service.broker.Publish(intent.RequestID, StreamEvent{Message: buildHeartbeatMessage()}); err != nil {
+			return err
 		}
 		return nil
 	}
@@ -2076,6 +2087,12 @@ func (service *Service) closeStreamWithProviderError(
 	if errorText == "" {
 		errorText = "provider error"
 	}
+	terminalCode := "provider_error"
+	terminalMessage := errorText
+	if modeladapter.IsContextWindowExceeded(providerErr) {
+		terminalCode = "context_window_exceeded"
+		terminalMessage = formatContextWindowExceededMessage(stream.ModelName, errorText)
+	}
 	modelCallID := strings.TrimSpace(stream.CurrentModelCallID)
 	if err := service.flushAssistantText(stream, conversationID, turnSeq, requestID, accumulatedText, accumulatedReasoning, accumulatedReasoningSignature, accumulatedReasoningSignatureSource, accumulatedReasoningItemID, accumulatedReasoningStatus, accumulatedReasoningSummary, allowReasoningOnly); err != nil {
 		return fmt.Errorf("flush provider error assistant output: %w", err)
@@ -2097,7 +2114,7 @@ func (service *Service) closeStreamWithProviderError(
 	if err := service.updateConversationTokenState(stream, conversationID, usage, modelCallID, false); err != nil {
 		return err
 	}
-	return service.failActiveStream(stream, conversationID, requestID, modelCallID, "provider_error", errorText)
+	return service.failActiveStream(stream, conversationID, requestID, modelCallID, terminalCode, terminalMessage)
 }
 
 func takePendingProviderCompletion(stream *ActiveStream) (pendingTurnCompletion, bool) {
@@ -2413,7 +2430,7 @@ func (service *Service) finishFailedTurnAfterCheckpoint(stream *ActiveStream, te
 }
 
 // buildRunEntries 构造一次 run intent 需要写入 history 的首批 entry。
-func buildRunEntries(intent InboundIntent, effectiveMode agentv1.AgentMode, turnSeq int64) ([]HistoryEntry, error) {
+func buildRunEntries(intent InboundIntent, effectiveMode agentv1.AgentMode, turnSeq int64, existingEntries ...[]HistoryEntry) ([]HistoryEntry, error) {
 	entries := make([]HistoryEntry, 0, 4)
 	if intent.RequestContext != nil {
 		normalized := normalizeRequestContextForStorageMode(intent.RequestContext, turnSeq == 1)
@@ -2422,13 +2439,15 @@ func buildRunEntries(intent InboundIntent, effectiveMode agentv1.AgentMode, turn
 			if err != nil {
 				return nil, err
 			}
-			entries = append(entries, HistoryEntry{
-				TurnSeq:   turnSeq,
-				RequestID: intent.RequestID,
-				Role:      "user",
-				Kind:      "request_context",
-				Payload:   payload,
-			})
+			if len(existingEntries) == 0 || !latestRequestContextPayloadEqual(existingEntries[0], normalized) {
+				entries = append(entries, HistoryEntry{
+					TurnSeq:   turnSeq,
+					RequestID: intent.RequestID,
+					Role:      "user",
+					Kind:      "request_context",
+					Payload:   payload,
+				})
+			}
 		}
 	}
 	if intent.UserMessage != nil {
@@ -2464,6 +2483,33 @@ func buildRunEntries(intent InboundIntent, effectiveMode agentv1.AgentMode, turn
 		entries = append(entries, newModeChangePromptContextEntry(turnSeq, intent.RequestID, effectiveMode))
 	}
 	return entries, nil
+}
+
+// latestRequestContextPayloadEqual compares normalized model-visible context
+// against the most recent valid persisted request_context.
+func latestRequestContextPayloadEqual(entries []HistoryEntry, normalized *agentv1.RequestContext) bool {
+	if len(entries) == 0 || normalized == nil {
+		return false
+	}
+	for index := len(entries) - 1; index >= 0; index-- {
+		if strings.TrimSpace(entries[index].Kind) != "request_context" {
+			continue
+		}
+		stored := &agentv1.RequestContext{}
+		if err := protojson.Unmarshal(entries[index].Payload, stored); err != nil {
+			continue
+		}
+		if proto.Size(stored) == 0 {
+			continue
+		}
+		if proto.Equal(stored, normalized) {
+			return true
+		}
+		// The first turn stores static context as well. Later turns persist only
+		// realtime fields, so compare that projection before treating it as changed.
+		return proto.Equal(normalizeRealtimeRequestContextForStorage(stored), normalized)
+	}
+	return false
 }
 
 func buildRunRequestMetadata(intent InboundIntent) map[string]any {
@@ -3641,30 +3687,71 @@ func buildTerminalStreamError(event StreamEvent) error {
 	if !event.End {
 		return nil
 	}
+	message := strings.TrimSpace(event.TerminalErrorMessage)
 	switch strings.ToLower(strings.TrimSpace(event.TerminalErrorCode)) {
 	case "":
 		return nil
 	case "canceled":
 		return connect.NewError(connect.CodeCanceled, errors.New(strings.TrimSpace(event.TerminalErrorMessage)))
 	case "invalid_argument":
-		return connect.NewError(connect.CodeInvalidArgument, errors.New(strings.TrimSpace(event.TerminalErrorMessage)))
+		return buildRunSSEDiagnosticError(connect.CodeInvalidArgument, "请求参数无效", message, "请检查当前模型、请求内容或本地配置。")
 	case "failed_precondition":
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New(strings.TrimSpace(event.TerminalErrorMessage)))
+		return buildRunSSEDiagnosticError(connect.CodeFailedPrecondition, "当前请求无法继续", message, "请刷新模型配置后重试，必要时新建对话。")
 	case compactionOverflowTerminalCode:
-		return buildRunSSECustomError(connect.CodeInvalidArgument, "Context Too Large After Compaction", errors.New(strings.TrimSpace(event.TerminalErrorMessage)))
+		return buildRunSSEDiagnosticError(connect.CodeInvalidArgument, "上下文压缩后仍然超限", message, "请新建对话，或减少本次请求携带的文件和历史内容。")
+	case "context_window_exceeded":
+		return buildRunSSEContextWindowError(strings.TrimSpace(event.TerminalErrorMessage))
 	case "provider_error":
-		return buildRunSSEProviderError(errors.New(strings.TrimSpace(event.TerminalErrorMessage)))
+		return buildRunSSEProviderError(errors.New(message))
+	case "empty_response":
+		return buildRunSSEDiagnosticError(connect.CodeUnavailable, "模型返回空响应", message, "客户端已尝试恢复一次，请重试或新建对话。")
+	case "checkpoint_sync_error":
+		return buildRunSSEDiagnosticError(connect.CodeUnavailable, "会话状态同步失败", message, "本地 checkpoint 未完成同步，请重试；若持续出现，请检查 Cursor 与本地代理连接。")
 	default:
-		return connect.NewError(connect.CodeUnknown, errors.New(strings.TrimSpace(event.TerminalErrorMessage)))
+		if strings.Contains(strings.ToLower(message), "model channel not available") {
+			return buildRunSSEDiagnosticError(connect.CodeFailedPrecondition, "模型渠道不可用", message, "授权配置中没有可用的模型渠道。请刷新授权配置并重新选择模型，必要时新建对话。")
+		}
+		return buildRunSSEDiagnosticError(connect.CodeUnknown, "本地代理处理失败", message, "请查看 cursor-way 日志中的 request_id 和 provider 状态后重试。")
 	}
+}
+
+func formatContextWindowExceededMessage(modelName string, detail string) string {
+	name := strings.TrimSpace(modelName)
+	if name == "" {
+		name = "当前模型"
+	}
+	hint := fmt.Sprintf("%s 上下文超限，请新建对话执行。", name)
+	if detail = strings.TrimSpace(detail); detail != "" {
+		return hint + "\n上游详情：" + detail
+	}
+	return hint
+}
+
+func buildRunSSEContextWindowError(message string) error {
+	message = strings.TrimSpace(message)
+	if message == "" {
+		message = "当前模型上下文超限，请新建对话执行。"
+	}
+	title := message
+	if newline := strings.IndexByte(title, '\n'); newline >= 0 {
+		title = strings.TrimSpace(title[:newline])
+	}
+	return buildRunSSEStructuredErrorWithDetail(
+		connect.CodeInvalidArgument,
+		title,
+		message,
+		errors.New(message),
+		aiserverv1.ErrorDetails_ERROR_CONVERSATION_TOO_LONG,
+		true,
+	)
 }
 
 // buildRunSSEProviderError 构造 provider 专用的 RunSSE 错误包。
 func buildRunSSEProviderError(cause error) error {
 	return buildRunSSEStructuredErrorWithDetail(
 		connect.CodeUnavailable,
-		"Server Error",
-		"",
+		"模型服务请求失败",
+		firstNonEmpty(strings.TrimSpace(cause.Error()), "上游模型服务未返回可用结果。"),
 		cause,
 		aiserverv1.ErrorDetails_ERROR_PROVIDER_ERROR,
 		false,
@@ -3676,6 +3763,22 @@ func buildRunSSECustomError(code connect.Code, title string, cause error) error 
 	return buildRunSSEStructuredErrorWithDetail(code, title, "", cause, aiserverv1.ErrorDetails_ERROR_CUSTOM_MESSAGE, false)
 }
 
+// buildRunSSEDiagnosticError keeps the server-side cause visible to Cursor while
+// adding a short, actionable hint for failures that otherwise become generic UI errors.
+func buildRunSSEDiagnosticError(code connect.Code, title string, causeMessage string, hint string) error {
+	causeMessage = strings.TrimSpace(causeMessage)
+	if causeMessage == "" {
+		causeMessage = "未提供具体错误信息。"
+	}
+	hint = strings.TrimSpace(hint)
+	detail := causeMessage
+	if hint != "" && !strings.Contains(detail, hint) {
+		detail += "\n处理建议：" + hint
+	}
+	err := buildRunSSEStructuredErrorWithDetail(code, title, detail, errors.New(causeMessage), aiserverv1.ErrorDetails_ERROR_CUSTOM_MESSAGE, false)
+	return err
+}
+
 // buildRunSSEStructuredError 统一构造带有 ErrorDetails 的 Connect endstream 错误。
 func buildRunSSEStructuredErrorWithDetail(code connect.Code, title string, detailText string, cause error, errorKind aiserverv1.ErrorDetails_Error, expected bool) error {
 	if cause == nil {
@@ -3685,10 +3788,10 @@ func buildRunSSEStructuredErrorWithDetail(code connect.Code, title string, detai
 	if trimmedDetail == "" {
 		trimmedDetail = cause.Error()
 	}
-	isRetryable := true
+	isRetryable := errorKind != aiserverv1.ErrorDetails_ERROR_CONVERSATION_TOO_LONG
 	allowUnsafeCommandLinks := true
 	showRequestID := true
-	shouldShowImmediateError := false
+	shouldShowImmediateError := errorKind == aiserverv1.ErrorDetails_ERROR_CONVERSATION_TOO_LONG
 	isExpected := expected
 	payload := &aiserverv1.ErrorDetails{
 		Error: errorKind,

@@ -236,9 +236,10 @@ func (service *Service) updateConversationTokenState(stream *ActiveStream, conve
 		return nil
 	}
 	now := time.Now().UTC()
+	modelID := activeStreamModelID(stream)
 	autoCompactionReserveTokens := int64(compactionAutoReserveTokens)
 	if finalizeAutoCompaction {
-		autoCompactionReserveTokens = service.resolveCompactionReserveTokens(activeStreamModelID(stream))
+		autoCompactionReserveTokens = service.resolveCompactionReserveTokens(modelID, int64(projectedConversationMaxTokens))
 		if autoCompactionReserveTokens <= 0 {
 			autoCompactionReserveTokens = compactionAutoReserveTokens
 		}
@@ -255,6 +256,7 @@ func (service *Service) updateConversationTokenState(stream *ActiveStream, conve
 			item.TokenDetailsMaxTokens = projectedConversationMaxTokens
 		}
 		if finalizeAutoCompaction {
+			autoCompactionReserveTokens = service.resolveCompactionReserveTokens(modelID, int64(item.TokenDetailsMaxTokens))
 			updateConversationAutoCompactionState(item, usage.requestTokensTotal(), autoCompactionReserveTokens, modelCallID, now)
 		}
 		return nil

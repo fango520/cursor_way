@@ -62,6 +62,18 @@ export function saveUserConfig(payload) {
   return withApiLogging("SaveUserConfig", payload, () => SaveUserConfig(payload));
 }
 
+export function exportUserConfigToFile(path) {
+  return withApiLogging("ExportUserConfig", { path }, () =>
+    Call.ByName(`${PROXY_SERVICE_NAME}.ExportUserConfig`, { path }),
+  );
+}
+
+export function importUserConfigFromFile(path) {
+  return withApiLogging("ImportUserConfig", { path }, () =>
+    Call.ByName(`${PROXY_SERVICE_NAME}.ImportUserConfig`, { path }),
+  );
+}
+
 export function getProxyState() {
   return withApiLogging("GetState", undefined, () => GetState());
 }

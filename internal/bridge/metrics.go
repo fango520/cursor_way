@@ -11,6 +11,7 @@ type HomeMetricsSummary struct {
 	TurnsTotal         int      `json:"turnsTotal"`
 	ValidTurnsTotal    int      `json:"validTurnsTotal"`
 	InvalidTurnsTotal  int      `json:"invalidTurnsTotal"`
+	OutputTokens       int64    `json:"outputTokens"`
 	RequestTokensTotal int64    `json:"requestTokensTotal"`
 	PromptTokensTotal  int64    `json:"promptTokensTotal"`
 	CacheReadTokens    int64    `json:"cacheReadTokens"`
@@ -46,6 +47,7 @@ func (service *MetricsService) GetHomeMetricsSummary() (HomeMetricsSummary, erro
 		TurnsTotal:         summary.TurnsTotal,
 		ValidTurnsTotal:    summary.ValidTurnsTotal,
 		InvalidTurnsTotal:  summary.InvalidTurnsTotal,
+		OutputTokens:       summary.OutputTokens,
 		RequestTokensTotal: summary.RequestTokensTotal,
 		PromptTokensTotal:  summary.PromptTokensTotal,
 		CacheReadTokens:    summary.CacheReadTokens,

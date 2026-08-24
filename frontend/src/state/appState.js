@@ -3,10 +3,12 @@ import { Events } from "@wailsio/runtime";
 import {
   activateLicense as activateLicenseAPI,
   deactivateLicense as deactivateLicenseAPI,
+  exportUserConfigToFile as exportUserConfigToFileAPI,
   unbindLicenseDevice as unbindLicenseDeviceAPI,
   getAppVersion,
   getModelAdapterTestResults,
   getProxyState,
+  importUserConfigFromFile as importUserConfigFromFileAPI,
   openExternalURL,
   openConfigWindow as openConfig,
   loadUserConfig,
@@ -21,12 +23,15 @@ import {
   stopProxyService,
   testModelAdapter,
 } from "@/services/clientApi";
+import {
+  normalizeReasoningEffort,
+  SUPPORTED_REASONING_EFFORTS,
+} from "@/state/modelAdapterReasoning";
 
 const APP_STATE_STORAGE_KEY = "cursor-client:runtime-state:v2";
 const GENERIC_SERVICE_ERROR = "服务错误";
 const LICENSE_QUOTA_EXCEEDED_MESSAGE = "卡密已超额，请重新购买新卡密";
 const SUPPORTED_MODEL_ADAPTER_TYPES = new Set(["openai", "anthropic"]);
-const SUPPORTED_REASONING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 const SUPPORTED_ANTHROPIC_THINKING_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
 export const ANTHROPIC_THINKING_EFFORT_DEFAULT = "xhigh";
 export const OPENAI_ENDPOINT_RESPONSES = "/v1/responses";
@@ -174,7 +179,7 @@ export function buildModelAdapterTestRequestHash(source) {
     normalizeBaseURL(adapter.baseURL),
     asString(adapter.apiKey),
     asString(adapter.modelID),
-    adapter.type === "openai" ? asString(adapter.reasoningEffort || "medium") : "",
+    adapter.type === "openai" ? asString(adapter.reasoningEffort) : "",
     adapter.type === "openai" ? normalizeOpenAIEndpoint(adapter.openAIEndpoint) : "",
     adapter.type === "openai" ? String(Boolean(adapter.openAIExtraParamsEnabled)) : "false",
     adapter.type === "openai" && adapter.openAIExtraParamsEnabled ? asString(adapter.openAIExtraParamsJSON) : "",
@@ -263,7 +268,7 @@ export function createEmptyModelAdapter() {
     tooltipData: "备注",
     modelID: "",
     multiplier: 1,
-    reasoningEffort: "medium",
+    reasoningEffort: "",
     openAIEndpoint: OPENAI_ENDPOINT_RESPONSES,
     openAIExtraParamsEnabled: false,
     openAIExtraParamsJSON: OPENAI_EXTRA_PARAMS_DEFAULT_JSON,
@@ -338,7 +343,7 @@ function validateAnthropicExtraParamsJSON(value) {
 export function normalizeModelAdapter(source) {
   const raw = source && typeof source === "object" ? source : {};
   const normalizedType = asString(raw.type).toLowerCase();
-  const normalizedReasoningEffort = asString(raw.reasoningEffort || raw.reasoning_effort).toLowerCase();
+  const normalizedReasoningEffort = normalizeReasoningEffort(raw.reasoningEffort ?? raw.reasoning_effort);
   const normalizedAnthropicThinkingEffort = asString(
     raw.anthropicThinkingEffort
       ?? raw.anthropic_thinking_effort
@@ -371,9 +376,7 @@ export function normalizeModelAdapter(source) {
     tooltipData: asString(raw.tooltipData),
     modelID: asString(raw.modelID),
     multiplier: Math.max(0, asNumber(raw.multiplier, 1)) || 1,
-    reasoningEffort: SUPPORTED_REASONING_EFFORTS.has(normalizedReasoningEffort)
-      ? normalizedReasoningEffort
-      : "medium",
+    reasoningEffort: normalizedReasoningEffort,
     openAIEndpoint: normalizedType === "openai" ? normalizedOpenAIEndpoint : "",
     openAIExtraParamsEnabled,
     openAIExtraParamsJSON,
@@ -429,7 +432,7 @@ export function validateModelAdapters(source) {
       return `${prefix} 的模型标识不能为空`;
     }
     if (adapter.type === "openai" && !SUPPORTED_REASONING_EFFORTS.has(adapter.reasoningEffort)) {
-      return `${prefix} 的推理强度仅支持 low、medium、high、xhigh、max`;
+      return `${prefix} 的推理强度仅支持不设置、low、medium、high、xhigh、max`;
     }
     if (adapter.type === "openai" && !isValidOpenAIEndpoint(adapter.openAIEndpoint)) {
       return `${prefix} 的 OpenAI 端点仅支持 /v1/responses、/v1/chat/completions 或以 / 开头的自定义路径`;
@@ -562,7 +565,7 @@ function normalizeHomeMetrics(source) {
   const outputTokens = asPositiveInteger(raw.outputTokens ?? raw.output_tokens);
   const cacheReadTokens = asPositiveInteger(raw.cacheReadTokens ?? raw.cache_read_tokens);
   const cacheWriteTokens = asPositiveInteger(raw.cacheWriteTokens ?? raw.cache_write_tokens);
-  const requestTokensTotal = asPositiveInteger(raw.requestTokensTotal ?? raw.totalTokens ?? raw.total_tokens);
+  const requestTokensTotal = inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens;
   const promptTokensTotal = asPositiveInteger(
     raw.promptTokensTotal
     ?? (inputTokens + cacheReadTokens + cacheWriteTokens),
@@ -718,7 +721,10 @@ function normalizeRemoteUsageSummary(source) {
     outputTokens: Math.max(0, asNumber(raw.outputTokens ?? raw.output_tokens)),
     cacheReadTokens: Math.max(0, asNumber(raw.cacheReadTokens ?? raw.cache_read_tokens)),
     cacheWriteTokens: Math.max(0, asNumber(raw.cacheWriteTokens ?? raw.cache_write_tokens)),
-    totalTokens: Math.max(0, asNumber(raw.totalTokens ?? raw.total_tokens)),
+    totalTokens: Math.max(0, asNumber(raw.inputTokens ?? raw.input_tokens))
+      + Math.max(0, asNumber(raw.outputTokens ?? raw.output_tokens))
+      + Math.max(0, asNumber(raw.cacheReadTokens ?? raw.cache_read_tokens))
+      + Math.max(0, asNumber(raw.cacheWriteTokens ?? raw.cache_write_tokens)),
     cacheHitRate: Math.max(0, Math.min(100, asNumber(raw.cacheHitRate ?? raw.cache_hit_rate))),
     totalCost: Math.max(0, asNumber(raw.totalCost ?? raw.total_cost)),
   };
@@ -979,6 +985,9 @@ function classifyNetworkError(message) {
   if (/^(?:授权服务|模型服务)?网络错误（/.test(text)) {
     return text;
   }
+	if (/上下文超限|context window is full|context[_ ]length[_ ]exceeded|maximum context length|prompt is too long|reduce conversation history/.test(lower)) {
+		return text;
+	}
 	if (/响应签名|signature version|ed25519|request_id/.test(lower)) {
 		return "授权服务响应安全校验失败：响应未通过完整性校验。请检查代理、证书和系统时间。";
 	}
@@ -1795,6 +1804,16 @@ export async function openModelEditorWindow(index, adapter) {
 export function toUserError(error) {
 	const message = extractErrorMessage(error);
 	return classifyNetworkError(message) || GENERIC_SERVICE_ERROR;
+}
+
+export async function exportUserConfigToFile(path) {
+  return exportUserConfigToFileAPI(path);
+}
+
+export async function importUserConfigFromFile(path) {
+  const imported = await importUserConfigFromFileAPI(path);
+  applyConfigToState(imported);
+  return imported;
 }
 
 export function toUserSafeText(value) {

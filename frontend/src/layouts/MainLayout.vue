@@ -11,7 +11,7 @@ import Logo from "@/assets/logo.png";
 
 const route = useRoute();
 const showIcon = computed(() => route.meta.showIcon !== false);
-const title = computed(() => route.meta.title ?? `cursor way v${appState.appVersion || "1.0.45"}`);
+const title = computed(() => route.meta.title ?? `cursor way v${appState.appVersion || "1.0.45.3-beta"}`);
 const directlyClose = computed(() => route.meta.directlyClose === true);
 const isMainRoute = computed(() => route.path === "/");
 let proxyStateTimer = null;

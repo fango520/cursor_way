@@ -1,13 +1,11 @@
 [Desktop Entry]
 Version=1.0
-Name=Cursor助手
-Comment=Cursor助手
+Name=cursor way
+Comment=cursor way
 # The Exec line includes %u to pass the URL to the application
-Exec=/usr/local/bin/Cursor助手 %u
+Exec=/usr/local/bin/cursor way %u
 Terminal=false
 Type=Application
-Icon=Cursor助手
+Icon=cursor way
 Categories=Utility;
-StartupWMClass=Cursor助手
-
- 
+StartupWMClass=cursor way

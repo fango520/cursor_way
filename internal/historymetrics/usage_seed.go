@@ -100,10 +100,7 @@ func usageEventFromRecord(record UsageRecord) (usageFileEvent, bool) {
 	if !updatedAtOK {
 		updatedAt = createdAt
 	}
-	totalTokens := record.TotalTokens
-	if totalTokens <= 0 {
-		totalTokens = record.InputTokens + record.OutputTokens + record.CacheReadTokens + record.CacheWriteTokens
-	}
+	totalTokens := canonicalTotalTokens(record.InputTokens, record.OutputTokens, record.CacheReadTokens, record.CacheWriteTokens)
 	return usageFileEvent{
 		EventID:          eventID,
 		ChangeSeq:        record.ChangeSeq,

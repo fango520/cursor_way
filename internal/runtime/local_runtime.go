@@ -48,6 +48,8 @@ type ModelAdapterConfig struct {
 	TooltipData string `json:"tooltipData"`
 	// ModelID 表示当前声明中的 ModelID。
 	ModelID string `json:"modelID"`
+	// Multiplier 表示模型计费/额度倍率。
+	Multiplier float64 `json:"multiplier"`
 	// ReasoningEffort 表示当前声明中的 ReasoningEffort。
 	ReasoningEffort string `json:"reasoningEffort"`
 	// OpenAIEndpoint 表示 OpenAI 兼容适配器使用的 API 端点。
@@ -109,6 +111,7 @@ func NormalizeModelAdapterConfigs(input []ModelAdapterConfig) ([]ModelAdapterCon
 			APIKey:               strings.TrimSpace(item.APIKey),
 			TooltipData:          strings.TrimSpace(item.TooltipData),
 			ModelID:              strings.TrimSpace(item.ModelID),
+			Multiplier:           normalizeModelMultiplier(item.Multiplier),
 			ReasoningEffort:      normalizeReasoningEffort(item.ReasoningEffort),
 			OpenAIEndpoint:       modelchannel.NormalizeOpenAIEndpoint(item.Type, item.OpenAIEndpoint),
 			ContextWindowTokens:  normalizeMaxCompletionTokens(item.ContextWindowTokens),
@@ -137,8 +140,8 @@ func NormalizeModelAdapterConfigs(input []ModelAdapterConfig) ([]ModelAdapterCon
 			return nil, errors.New("模型适配器 tooltipData 不能为空")
 		case next.ModelID == "":
 			return nil, errors.New("模型适配器 modelID 不能为空")
-		case next.Type == "openai" && next.ReasoningEffort == "":
-			return nil, errors.New("模型适配器 reasoningEffort 仅支持 low、medium、high、xhigh、max")
+		case next.Type == "openai" && !isSupportedReasoningEffort(next.ReasoningEffort):
+			return nil, errors.New("模型适配器 reasoningEffort 仅支持空值、low、medium、high、xhigh、max")
 		case next.Type == "openai" && next.OpenAIEndpoint == "":
 			return nil, errors.New("模型适配器 openAIEndpoint 仅支持 /v1/responses 或 /v1/chat/completions")
 		case next.Type == "openai" && next.OpenAIExtraParamsEnabled:
@@ -199,13 +202,15 @@ func validateHeadersJSON(value string) error {
 }
 
 func normalizeReasoningEffort(value string) string {
-	switch strings.ToLower(strings.TrimSpace(value)) {
-	case "", "medium":
-		return "medium"
-	case "low", "high", "xhigh", "max":
-		return strings.ToLower(strings.TrimSpace(value))
+	return strings.ToLower(strings.TrimSpace(value))
+}
+
+func isSupportedReasoningEffort(value string) bool {
+	switch value {
+	case "", "low", "medium", "high", "xhigh", "max":
+		return true
 	default:
-		return ""
+		return false
 	}
 }
 
@@ -223,6 +228,13 @@ func normalizeAnthropicThinkingEffort(value string) string {
 func normalizeMaxCompletionTokens(value int) int {
 	if value <= 0 {
 		return 0
+	}
+	return value
+}
+
+func normalizeModelMultiplier(value float64) float64 {
+	if value <= 0 {
+		return 1
 	}
 	return value
 }
@@ -257,6 +269,8 @@ type ResolvedChannel struct {
 	APIKey string
 	// Model 表示当前声明中的 Model。
 	Model string
+	// Multiplier 表示模型计费/额度倍率。
+	Multiplier float64
 	// TimeoutMS 表示当前声明中的 TimeoutMS。
 	TimeoutMS int
 	// ContextWindowTokens 表示当前声明中的 ContextWindowTokens。
@@ -394,6 +408,7 @@ func (s *FixedChannelService) SelectChannelForModel(ctx context.Context, modelID
 			BaseURL:                     strings.TrimSpace(adapter.BaseURL),
 			APIKey:                      strings.TrimSpace(adapter.APIKey),
 			Model:                       strings.TrimSpace(adapter.ModelID),
+			Multiplier:                  normalizeModelMultiplier(adapter.Multiplier),
 			TimeoutMS:                   configurableChannelTimeoutMS,
 			ContextWindowTokens:         configurableChannelContextWindowTokens,
 			MaxTokens:                   configurableChannelMaxTokens,

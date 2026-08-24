@@ -158,6 +158,9 @@ type ActiveStream struct {
 	ProviderUsage                               turnUsageSnapshot
 	ProviderTerminalToolInvocation              bool
 	PendingCompaction                           *PendingCompaction
+	ContextOverflowRecoveryAttempts             int
+	ContextOverflowRecoveryPending              bool
+	EmptyResponseRecoveryAttempts               int
 	PendingCheckpointBlobWrites                 map[uint32]pendingCheckpointBlobWrite
 	PendingCheckpointBlobRequests               map[string]uint32
 	NextCheckpointBlobRequestID                 uint32
@@ -222,6 +225,8 @@ type pendingTurnCompletion struct {
 type pendingCheckpointBlobWrite struct {
 	Key      string
 	Revision uint64
+	Blob     CheckpointBlob
+	Attempts int
 }
 
 type checkpointTerminalActionKind uint8

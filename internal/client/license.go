@@ -140,7 +140,7 @@ func (record *UsageRecord) UnmarshalJSON(data []byte) error {
 	record.OutputTokens = remoteInt64(raw, "outputTokens", "output_tokens")
 	record.CacheReadTokens = remoteInt64(raw, "cacheReadTokens", "cache_read_tokens")
 	record.CacheWriteTokens = remoteInt64(raw, "cacheWriteTokens", "cache_write_tokens")
-	record.TotalTokens = remoteInt64(raw, "totalTokens", "total_tokens")
+	record.TotalTokens = canonicalUsageTotalTokens(record.InputTokens, record.OutputTokens, record.CacheReadTokens, record.CacheWriteTokens)
 	record.TotalCost = remoteFloat64(raw, "totalCost", "total_cost")
 	record.DurationMS = remoteInt64(raw, "durationMs", "duration_ms")
 	record.UsagePresent = remoteBool(raw, "usagePresent", "usage_present")
@@ -232,7 +232,7 @@ func (summary *UsageRecordsSummary) UnmarshalJSON(data []byte) error {
 	summary.OutputTokens = remoteInt64(raw, "outputTokens", "output_tokens")
 	summary.CacheReadTokens = remoteInt64(raw, "cacheReadTokens", "cache_read_tokens")
 	summary.CacheWriteTokens = remoteInt64(raw, "cacheWriteTokens", "cache_write_tokens")
-	summary.TotalTokens = remoteInt64(raw, "totalTokens", "total_tokens")
+	summary.TotalTokens = canonicalUsageTotalTokens(summary.InputTokens, summary.OutputTokens, summary.CacheReadTokens, summary.CacheWriteTokens)
 	summary.CacheHitRate = remoteFloat64(raw, "cacheHitRate", "cache_hit_rate")
 	summary.TotalCost = remoteFloat64(raw, "totalCost", "total_cost")
 	return nil
@@ -388,7 +388,7 @@ func (s *ProxyService) ActivateLicense(req LicenseActionRequest) (LicenseAPIResu
 			quotaData := licenseQuotaExceededResponseData(err)
 			if quotaData != nil {
 				quotaData["license_code"] = code
-				result, quotaErr := s.quotaExceededLicenseResult("", quotaData)
+				result, quotaErr := s.quotaExceededLicenseResult("", false, quotaData)
 				if quotaErr != nil {
 					logger.Errorf("license activation quota state update failed code=%s err=%v", maskLicenseCode(code), quotaErr)
 					return LicenseAPIResult{}, quotaErr
@@ -398,7 +398,7 @@ func (s *ProxyService) ActivateLicense(req LicenseActionRequest) (LicenseAPIResu
 			}
 			state, _ := loadCursorLicenseState()
 			if strings.TrimSpace(state.LicenseCode) != "" && strings.TrimSpace(state.LicenseCode) == code {
-				result, quotaErr := s.quotaExceededLicenseResult(state.LicenseToken)
+				result, quotaErr := s.quotaExceededLicenseResult(state.LicenseToken, false)
 				if quotaErr != nil {
 					logger.Errorf("license activation quota state update failed code=%s err=%v", maskLicenseCode(code), quotaErr)
 					return LicenseAPIResult{}, quotaErr
@@ -470,7 +470,7 @@ func (s *ProxyService) SyncLicense(req LicenseSyncRequest) (LicenseAPIResult, er
 		refreshed, refreshErr := s.refreshLicenseV2(context.Background(), state)
 		if refreshErr != nil {
 			if shouldRetainQuotaExceededState(state, refreshErr) {
-				result, quotaErr := s.quotaExceededLicenseResult(token, licenseQuotaExceededResponseData(refreshErr))
+				result, quotaErr := s.quotaExceededLicenseResult(token, req.RefreshUsage, licenseQuotaExceededResponseData(refreshErr))
 				if quotaErr != nil {
 					return LicenseAPIResult{}, quotaErr
 				}
@@ -506,7 +506,7 @@ func (s *ProxyService) SyncLicense(req LicenseSyncRequest) (LicenseAPIResult, er
 	}
 	if err != nil {
 		if shouldRetainQuotaExceededState(state, err) {
-			result, quotaErr := s.quotaExceededLicenseResult(token, data)
+			result, quotaErr := s.quotaExceededLicenseResult(token, req.RefreshUsage, data)
 			if quotaErr != nil {
 				logger.Errorf("license sync quota state update failed err=%v", quotaErr)
 				return LicenseAPIResult{}, quotaErr
@@ -818,10 +818,19 @@ func (s *ProxyService) SwitchLicenseDevice(LicenseSwitchDeviceRequest) (LicenseA
 }
 
 func (s *ProxyService) applyRemoteLicenseData(data map[string]any) error {
+	return s.applyRemoteLicenseDataWithMode(data, false)
+}
+
+func (s *ProxyService) applyRemoteLicenseReadOnlyData(data map[string]any) error {
+	return s.applyRemoteLicenseDataWithMode(data, true)
+}
+
+func (s *ProxyService) applyRemoteLicenseDataWithMode(data map[string]any, tolerateModelError bool) error {
 	if data == nil {
 		return nil
 	}
 	state, _ := loadCursorLicenseState()
+	previousData := cloneLicenseData(state.Data)
 	previousCode := strings.TrimSpace(state.LicenseCode)
 	previousUsageCacheToken := usageCacheTokenFromState(state)
 	if stringFromMap(data, "access_token") != "" || stringFromMap(data, "refresh_token") != "" {
@@ -860,9 +869,21 @@ func (s *ProxyService) applyRemoteLicenseData(data map[string]any) error {
 	// group's own key and endpoint, so Cursor routes by the selected model.
 	state.SelectedGroupID = ""
 	delete(data, "selected_model_group_id")
-	adapters, ok, err := modelAdaptersFromLicenseData(data, "")
-	if err != nil {
-		return err
+	adapters, ok, modelErr := modelAdaptersFromLicenseData(data, "")
+	if modelErr != nil && !tolerateModelError {
+		return modelErr
+	}
+	if modelErr != nil {
+		logger.Infof("license read-only state retained cached model config err=%v", modelErr)
+	}
+	if modelErr != nil && previousData != nil {
+		if previousGroups, exists := previousData["model_groups"]; exists {
+			data["model_groups"] = previousGroups
+		} else {
+			delete(data, "model_groups")
+		}
+	} else if modelErr != nil {
+		delete(data, "model_groups")
 	}
 	persistedData := cloneLicenseData(data)
 	delete(persistedData, "refresh_token")
@@ -872,8 +893,15 @@ func (s *ProxyService) applyRemoteLicenseData(data map[string]any) error {
 	if err := saveCursorLicenseState(state); err != nil {
 		return err
 	}
+	if modelErr != nil {
+		return nil
+	}
 	if ok {
 		if err := s.saveSelectedLicenseGroupConfig(adapters); err != nil {
+			if tolerateModelError {
+				logger.Infof("license read-only state retained previous local model config err=%v", err)
+				return nil
+			}
 			return err
 		}
 	}
@@ -886,7 +914,14 @@ func (s *ProxyService) saveSelectedLicenseGroupConfig(adapters []serverconfig.Mo
 	}
 	cfg, err := s.LoadUserConfig()
 	if err != nil {
-		return err
+		// 激活时即将完整替换本地模型适配器。旧版本或用户手工配置中
+		// 若残留了不再允许的 endpoint，不能让它阻断新授权配置写入。
+		// 其他配置解析/存储错误仍需原样返回，避免掩盖真正的损坏。
+		if !strings.Contains(err.Error(), "模型服务地址不在允许范围内") {
+			return err
+		}
+		logger.Infof("license model config replacement discarded stale endpoint err=%v", err)
+		cfg = serverconfig.DefaultConfig()
 	}
 	cfg.ModelAdapters = adapters
 	cfg.Routing.Mode = serverconfig.DefaultRoutingMode
@@ -947,19 +982,40 @@ func licenseQuotaExceededResponseData(err error) map[string]any {
 	return cloneLicenseData(responseErr.Data)
 }
 
-func (s *ProxyService) quotaExceededLicenseResult(token string, responseData ...map[string]any) (LicenseAPIResult, error) {
+func (s *ProxyService) quotaExceededLicenseResult(token string, refreshUsage bool, responseData ...map[string]any) (LicenseAPIResult, error) {
 	if len(responseData) > 0 && responseData[0] != nil {
 		data := cloneLicenseData(responseData[0])
 		data["status"] = "quota_exceeded"
-		if err := s.applyRemoteLicenseData(data); err != nil {
+		decryptToken := stringFromMap(data, "access_token")
+		if decryptToken == "" {
+			decryptToken = strings.TrimSpace(token)
+		}
+		if decryptToken != "" {
+			// /license/sync omits license_token from its response, although model
+			// keys are encrypted with the current access token. /license/refresh
+			// rotates that token, so the response value must take precedence.
+			data["license_token"] = decryptToken
+		}
+		if err := s.applyRemoteLicenseReadOnlyData(data); err != nil {
 			return LicenseAPIResult{}, err
 		}
 	}
 	if err := s.markRemoteLicenseQuotaExceeded(token); err != nil {
 		return LicenseAPIResult{}, err
 	}
-	if err := s.EnsureUsageCacheForCurrentLicense(); err != nil {
-		logger.Infof("quota-exceeded usage cache restore skipped err=%v", err)
+	var usageErr error
+	if refreshUsage {
+		state, loadErr := loadCursorLicenseState()
+		if loadErr != nil {
+			usageErr = loadErr
+		} else {
+			usageErr = s.refreshUsageCacheForToken(usageCacheTokenFromState(state))
+		}
+	} else {
+		usageErr = s.EnsureUsageCacheForCurrentLicense()
+	}
+	if usageErr != nil {
+		logger.Infof("quota-exceeded usage cache sync skipped err=%v", usageErr)
 	}
 	state, err := loadCursorLicenseState()
 	if err != nil {
@@ -1246,7 +1302,7 @@ func appVersion() string {
 	if version := strings.TrimSpace(buildinfo.Version); version != "" {
 		return version
 	}
-	return "1.0.45"
+	return "1.0.45.3-beta"
 }
 
 func licenseStatePath() string {
@@ -1755,10 +1811,14 @@ func historyUsageRecordFromRemote(item remoteUsageRecord) historymetrics.UsageRe
 		OutputTokens:     item.OutputTokens,
 		CacheReadTokens:  item.CacheReadTokens,
 		CacheWriteTokens: item.CacheWriteTokens,
-		TotalTokens:      item.TotalTokens,
+		TotalTokens:      canonicalUsageTotalTokens(item.InputTokens, item.OutputTokens, item.CacheReadTokens, item.CacheWriteTokens),
 		TotalCost:        item.TotalCost,
 		UsagePresent:     item.UsagePresent,
 	}
+}
+
+func canonicalUsageTotalTokens(inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens int64) int64 {
+	return maxInt64(0, inputTokens) + maxInt64(0, outputTokens) + maxInt64(0, cacheReadTokens) + maxInt64(0, cacheWriteTokens)
 }
 
 func maxInt64(values ...int64) int64 {

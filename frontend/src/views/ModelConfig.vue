@@ -3,6 +3,8 @@ import Button from "@/components/ui/Button.vue";
 import Card from "@/components/ui/Card.vue";
 import ModelAdapterTestCard from "@/components/ModelAdapterTestCard.vue";
 import { showModal } from "@/composables/useModal";
+import { useMessage } from "@/composables/useMessage";
+import { useConfigTransfer } from "@/composables/useConfigTransfer";
 import {
   appState,
   createEmptyModelAdapter,
@@ -44,6 +46,7 @@ const batchButtonText = computed(() => {
   }
   return `停止测试 ${batchCompleted.value}/${batchTotal.value}`;
 });
+const message = useMessage();
 
 watch(
   () => appState.modelAdapters,
@@ -65,6 +68,11 @@ async function showActionError(title, error) {
     showCancel: false,
   });
 }
+
+const { configTransferBusy, handleExportConfig, handleImportConfig } = useConfigTransfer({
+  message: (text) => message.success(text),
+  showActionError,
+});
 
 function maskSecret(value) {
   const text = String(value || "").trim();
@@ -240,6 +248,16 @@ onBeforeUnmount(() => {
           </button>
         </div>
         <div class="center-row gap-2">
+          <Button
+            variant="default"
+            :disabled="appState.configSaving || batchTesting || configTransferBusy || appState.serviceRunning || appState.backendRunning || appState.proxyRunning"
+            @click="handleImportConfig"
+          >导入配置</Button>
+          <Button
+            variant="default"
+            :disabled="appState.configSaving || batchTesting || configTransferBusy"
+            @click="handleExportConfig"
+          >导出配置</Button>
           <Button
             variant="default"
             :disabled="appState.configSaving || (!batchTesting && filteredAdapters.length === 0)"

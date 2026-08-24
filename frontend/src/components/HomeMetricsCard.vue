@@ -168,10 +168,10 @@ const turnsTooltipContent = computed(() =>
 
 const tokensTooltipContent = computed(() =>
   [
-    "总请求 Token 包含 Prompt 和模型输出。",
+    "总 Token 包含 Prompt、缓存读写和模型输出。",
     "",
-    `总请求：${formatMetricValue(props.metrics?.requestTokensTotal)}`,
-    `Prompt：${formatMetricValue(props.metrics?.promptTokensTotal)}`,
+    `总 Token（含缓存）：${formatMetricValue(props.metrics?.requestTokensTotal)}`,
+    `Prompt（含缓存）：${formatMetricValue(props.metrics?.promptTokensTotal)}`,
     `输出推算：${formatMetricValue(completionTokensTotal.value)}`,
     `非缓存输入：${formatMetricValue(inputTokensTotal.value)}`,
     `缓存读取：${formatMetricValue(cacheReadTokensTotal.value)}`,
@@ -364,7 +364,7 @@ const hasHomeAd = computed(() => normalizedHomeAds.value.length > 0);
               {{ formatCompactInteger(metrics.requestTokensTotal) }}
             </div>
             <div class="mt-3 text-xs leading-5 text-[#8c8c8c]">
-              Prompt
+              Prompt（含缓存）
               <span :title="formatInteger(metrics.promptTokensTotal)">
                 {{ formatCompactInteger(metrics.promptTokensTotal) }}
               </span>

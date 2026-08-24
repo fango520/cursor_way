@@ -110,6 +110,14 @@ func (s *ProxyService) SaveUserConfig(cfg UserConfig) error {
 	return s.core.SaveUserConfig(cfg)
 }
 
+func (s *ProxyService) ExportUserConfig(path string) (string, error) {
+	return s.core.ExportUserConfig(path)
+}
+
+func (s *ProxyService) ImportUserConfig(path string) (UserConfig, error) {
+	return s.core.ImportUserConfig(path)
+}
+
 // TestModelAdapter 用于处理与 TestModelAdapter 相关的逻辑。
 func (s *ProxyService) TestModelAdapter(adapter ModelAdapterConfig) (ModelAdapterTestResult, error) {
 	return s.core.TestModelAdapter(adapter)

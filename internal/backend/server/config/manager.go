@@ -153,6 +153,7 @@ func (manager *Manager) LegacyRuntimeSnapshot(_ context.Context) (legacyruntime.
 			APIKey:                   item.APIKey,
 			TooltipData:              item.TooltipData,
 			ModelID:                  item.ModelID,
+			Multiplier:               item.Multiplier,
 			ReasoningEffort:          item.ReasoningEffort,
 			OpenAIEndpoint:           item.OpenAIEndpoint,
 			OpenAIExtraParamsEnabled: item.OpenAIExtraParamsEnabled,

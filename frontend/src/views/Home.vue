@@ -303,9 +303,9 @@ const localStats = computed(() => {
       value: formatTokenCount(requestTokens),
       lines: [
         "当前卡密 · 本地统计",
-        `Prompt：${formatTokenCount(summary.promptTokensTotal)}`,
+        `Prompt（含缓存）：${formatTokenCount(summary.promptTokensTotal)}`,
         `输出：${formatTokenCount(summary.outputTokens)}`,
-        `总 token：${formatTokenCount(requestTokens)}`,
+        `总 token（含缓存）：${formatTokenCount(requestTokens)}`,
       ],
     },
   };
@@ -334,7 +334,7 @@ const afterSalesContent = computed(() =>
 const purchaseUrl = computed(() => appState.licenseAgent?.purchaseUrl || "");
 const helpUrl = computed(() => appState.licenseAgent?.helpUrl || "");
 
-const appVersionLabel = computed(() => `版本号：v${appState.appVersion || "1.0.45"}`);
+const appVersionLabel = computed(() => `版本号：v${appState.appVersion || "1.0.45.3-beta"}`);
 const updateAvailable = computed(() => appState.updateAvailable);
 
 function formatCompactNumber(value) {
@@ -514,6 +514,10 @@ function copyLicenseCode() {
 
 function normalizeUsageRecord(source) {
   const raw = source && typeof source === "object" ? source : {};
+  const inputTokens = Math.max(0, Number(raw.inputTokens) || 0);
+  const outputTokens = Math.max(0, Number(raw.outputTokens) || 0);
+  const cacheReadTokens = Math.max(0, Number(raw.cacheReadTokens) || 0);
+  const cacheWriteTokens = Math.max(0, Number(raw.cacheWriteTokens) || 0);
   return {
     createdAt: asString(raw.createdAt),
     kind: asString(raw.kind),
@@ -522,11 +526,11 @@ function normalizeUsageRecord(source) {
     modelCallID: asString(raw.modelCallId),
     conversationID: asString(raw.conversationId),
     runtimeModelID: asString(raw.runtimeModelId),
-    inputTokens: Math.max(0, Number(raw.inputTokens) || 0),
-    outputTokens: Math.max(0, Number(raw.outputTokens) || 0),
-    cacheReadTokens: Math.max(0, Number(raw.cacheReadTokens) || 0),
-    cacheWriteTokens: Math.max(0, Number(raw.cacheWriteTokens) || 0),
-    totalTokens: Math.max(0, Number(raw.totalTokens) || 0),
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+    totalTokens: inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens,
     totalCost: Math.max(0, Number(raw.totalCost) || 0),
     durationMS: Math.max(0, Number(raw.durationMs) || 0),
     usagePresent: asBoolean(raw.usagePresent),
@@ -1239,7 +1243,7 @@ onUnmounted(() => {
               <div v-for="line in localStats.tokens.lines" :key="line">{{ line }}</div>
             </div>
           </div>
-          <div class="mt-[11px] text-center text-[19px] font-normal leading-[22px] text-[#c2c7cd]">
+          <div class="mt-[11px] whitespace-nowrap text-center text-[18px] font-normal leading-[22px] text-[#c2c7cd]">
             {{ localStats.tokens.value }}
           </div>
         </div>

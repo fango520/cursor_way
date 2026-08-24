@@ -36,6 +36,10 @@ var cursorStateDisabledStatsigGates = []string{
 	"cursor_extensions_isolation_v2",
 }
 
+var cursorStateEnabledStatsigGates = []string{
+	"disable_network_change_monitor_local",
+}
+
 // InjectCursorUserInfo synchronizes the Cursor user-level auth cache used by the
 // Settings page. It does not modify the installed Cursor app bundle.
 func InjectCursorUserInfo(email, token string) error {
@@ -162,6 +166,12 @@ func disableCursorStatsigGates(ctx context.Context, tx *sql.Tx) error {
 			disableCursorStatsigGate(featureGates, cursorStateDJB2Hash(gate))
 		}
 	}
+	for _, gate := range cursorStateEnabledStatsigGates {
+		setCursorStatsigGate(featureGates, gate, true, "local_enabled")
+		if strings.EqualFold(hashUsed, "djb2") {
+			setCursorStatsigGate(featureGates, cursorStateDJB2Hash(gate), true, "local_enabled")
+		}
+	}
 
 	updated, err := json.Marshal(payload)
 	if err != nil {
@@ -188,6 +198,25 @@ func disableCursorStatsigGate(featureGates map[string]any, key string) {
 		featureGates[key] = gate
 	}
 	gate["value"] = false
+}
+
+func setCursorStatsigGate(featureGates map[string]any, key string, value bool, rule string) {
+	gate, _ := featureGates[key].(map[string]any)
+	if gate == nil {
+		gate = map[string]any{
+			"name":       key,
+			"rule_id":    rule,
+			"ruleID":     rule,
+			"group_name": rule,
+			"groupName":  rule,
+			"id_type":    "userID",
+			"idType":     "userID",
+		}
+		featureGates[key] = gate
+	}
+	gate["value"] = value
+	gate["rule_id"] = rule
+	gate["ruleID"] = rule
 }
 
 func cursorStateDJB2Hash(value string) string {

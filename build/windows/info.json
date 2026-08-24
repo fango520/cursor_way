@@ -1,10 +1,13 @@
 {
 	"fixed": {
-		"file_version": "1.0.45"
+		"file_version": "1.0.49.0",
+		"product_version": "1.0.49.0",
+		"flags": "Prerelease"
 	},
 	"info": {
 		"0000": {
-			"ProductVersion": "1.0.45",
+			"FileVersion": "1.0.49.0",
+			"ProductVersion": "1.0.49-beta",
 			"CompanyName": "cursor way",
 			"FileDescription": "cursor way",
 			"LegalCopyright": "© 2026, cursor way",

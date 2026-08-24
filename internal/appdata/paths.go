@@ -128,6 +128,11 @@ func CACertFilePath() string {
 	return filepath.Join(DataRootPath(), "ca.crt")
 }
 
+// CAKeyFilePath stores the root CA private key for this installation only.
+func CAKeyFilePath() string {
+	return filepath.Join(DataRootPath(), "ca.key")
+}
+
 // CursorSettingsBackupPath stores the host Cursor settings that Cursor Way
 // temporarily replaces while its proxy is running.
 func CursorSettingsBackupPath() string {

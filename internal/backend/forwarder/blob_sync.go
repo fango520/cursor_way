@@ -13,7 +13,8 @@ import (
 )
 
 const (
-	checkpointBlobWriteTimeout          = 10 * time.Second
+	checkpointBlobWriteTimeout          = 30 * time.Second
+	checkpointBlobWriteMaxAttempts      = 2
 	checkpointBlobCacheIdleTTL          = 6 * time.Hour
 	checkpointBlobCacheMaxConversations = 256
 )
@@ -194,6 +195,8 @@ func (service *Service) queueCheckpointProjection(stream *ActiveStream, projecti
 		stream.PendingCheckpointBlobWrites[requestID] = pendingCheckpointBlobWrite{
 			Key:      key,
 			Revision: revision,
+			Blob:     blob,
+			Attempts: 1,
 		}
 		stream.PendingCheckpointBlobRequests[key] = requestID
 		toWrite = append(toWrite, struct {
@@ -402,10 +405,46 @@ func (service *Service) handleCheckpointBlobTimeout(stream *ActiveStream) error 
 		return nil
 	}
 	stream.mu.Lock()
-	pendingCount := len(stream.PendingCheckpointBlobWrites)
-	stream.mu.Unlock()
-	if pendingCount == 0 {
+	if len(stream.PendingCheckpointBlobWrites) == 0 {
+		stream.mu.Unlock()
 		return service.publishReadyCheckpoint(stream)
 	}
-	return service.abandonPendingCheckpoint(stream, fmt.Errorf("%d checkpoint blob writes timed out", pendingCount))
+	type retryWrite struct {
+		requestID uint32
+		blob      CheckpointBlob
+		attempts  int
+	}
+	retries := make([]retryWrite, 0, len(stream.PendingCheckpointBlobWrites))
+	exhausted := 0
+	for oldID, write := range stream.PendingCheckpointBlobWrites {
+		if write.Attempts >= checkpointBlobWriteMaxAttempts {
+			exhausted++
+			continue
+		}
+		delete(stream.PendingCheckpointBlobWrites, oldID)
+		delete(stream.PendingCheckpointBlobRequests, write.Key)
+		stream.NextCheckpointBlobRequestID++
+		if stream.NextCheckpointBlobRequestID == 0 {
+			stream.NextCheckpointBlobRequestID++
+		}
+		newID := stream.NextCheckpointBlobRequestID
+		write.Attempts++
+		stream.PendingCheckpointBlobWrites[newID] = write
+		stream.PendingCheckpointBlobRequests[write.Key] = newID
+		retries = append(retries, retryWrite{requestID: newID, blob: write.Blob, attempts: write.Attempts})
+	}
+	stream.UpdatedAt = time.Now().UTC()
+	stream.mu.Unlock()
+	if exhausted > 0 {
+		return service.abandonPendingCheckpoint(stream, fmt.Errorf("%d checkpoint blob writes timed out after %d attempts", exhausted, checkpointBlobWriteMaxAttempts))
+	}
+	for _, retry := range retries {
+		if err := service.broker.Publish(stream.RequestID, StreamEvent{Message: buildSetCheckpointBlobMessage(retry.requestID, retry.blob)}); err != nil {
+			return service.abandonPendingCheckpoint(stream, fmt.Errorf("retry checkpoint blob write: %w", err))
+		}
+	}
+	if len(retries) > 0 {
+		service.scheduleStreamTimer(stream, providerTimerKey(streamTimerCheckpointBlobs, ""), checkpointBlobWriteTimeout, streamTimerCheckpointBlobs, "", 0, "checkpoint blob write retry timeout")
+	}
+	return service.publishReadyCheckpoint(stream)
 }

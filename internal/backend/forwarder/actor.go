@@ -115,7 +115,7 @@ func commandKindForIntent(intent InboundIntent) (streamCommandKind, error) {
 		return streamCommandRun, nil
 	case "cancel":
 		return streamCommandCancel, nil
-	case "metadata", "kv_result":
+	case "metadata", "client_heartbeat", "kv_result":
 		return streamCommandMetadata, nil
 	case "exec_result":
 		return streamCommandExecResult, nil
@@ -728,6 +728,11 @@ func (service *Service) handleProviderDoneEvent(stream *ActiveStream, payload *s
 	if payload.Err != nil {
 		var providerErr providerTerminalError
 		if errors.As(payload.Err, &providerErr) {
+			if modeladapter.IsContextWindowExceeded(providerErr) && !hadToolInvocation && service.scheduleContextOverflowRecovery(stream) {
+				log.Printf("forwarder context overflow recovery scheduled request_id=%s conversation_id=%s", strings.TrimSpace(requestID), strings.TrimSpace(conversationID))
+				service.setTurnPhase(stream, TurnPhaseWaitingExternal)
+				return nil
+			}
 			service.setTurnPhase(stream, TurnPhaseFailed)
 			return service.closeStreamWithProviderError(stream, conversationID, turnSeq, requestID, accumulatedText, accumulatedReasoning, accumulatedReasoningSignature, accumulatedReasoningSignatureSource, accumulatedReasoningItemID, accumulatedReasoningStatus, accumulatedReasoningSummary, usage, providerErr, !hadToolInvocation)
 		}
@@ -773,6 +778,13 @@ func (service *Service) handleProviderDoneEvent(stream *ActiveStream, payload *s
 
 	if existingCompletion == nil {
 		handled, err := service.handleSubagentEmptyStopAfterToolResult(stream, conversationID, turnSeq, requestID, modelCallID, finishReason, accumulatedText)
+		if err != nil {
+			return service.failStreamIfNonTerminal(stream, "unknown", err)
+		}
+		if handled {
+			return nil
+		}
+		handled, err = service.handleEmptyResponseRecovery(stream, conversationID, turnSeq, requestID, modelCallID, finishReason, accumulatedText, accumulatedReasoning, accumulatedReasoningSignature, accumulatedReasoningSignatureSource)
 		if err != nil {
 			return service.failStreamIfNonTerminal(stream, "unknown", err)
 		}
@@ -830,10 +842,91 @@ func (service *Service) handleProviderDoneEvent(stream *ActiveStream, payload *s
 	return nil
 }
 
+// scheduleContextOverflowRecovery gives the current request one recovery pass.
+// The normal provider driver then re-enters its existing pre-provider compaction path.
+func (service *Service) scheduleContextOverflowRecovery(stream *ActiveStream) bool {
+	if service == nil || stream == nil {
+		return false
+	}
+	stream.mu.Lock()
+	if stream.ContextOverflowRecoveryAttempts >= 1 || isTerminalStreamStatus(stream.Status) {
+		stream.mu.Unlock()
+		return false
+	}
+	stream.ContextOverflowRecoveryAttempts++
+	stream.ContextOverflowRecoveryPending = true
+	stream.UpdatedAt = time.Now().UTC()
+	stream.mu.Unlock()
+	if err := service.requestProviderAction(stream, providerActionResume); err != nil {
+		stream.mu.Lock()
+		stream.ContextOverflowRecoveryPending = false
+		stream.UpdatedAt = time.Now().UTC()
+		stream.mu.Unlock()
+		return false
+	}
+	return true
+}
+
 const subagentEmptyStopErrorText = "subagent returned empty response after tool result"
 
+const emptyResponseErrorText = "provider returned an empty response after recovery"
+
+func (service *Service) handleEmptyResponseRecovery(stream *ActiveStream, conversationID string, turnSeq int64, requestID string, modelCallID string, finishReason string, accumulatedText string, reasoningContent string, reasoningSignature string, reasoningSignatureSource string) (bool, error) {
+	if stream == nil || !isEmptyResponseFinishReason(finishReason) || strings.TrimSpace(accumulatedText) != "" || hasReplayableReasoningPayload(reasoningContent, reasoningSignature, reasoningSignatureSource) {
+		return false, nil
+	}
+	conversation, _, _, err := service.snapshotCheckpointConversation(stream)
+	if err != nil {
+		return true, err
+	}
+	if conversation == nil || isChildConversationSubagentTypeName(conversation.SubagentTypeName) {
+		return false, nil
+	}
+	stream.mu.Lock()
+	attempts := stream.EmptyResponseRecoveryAttempts
+	if attempts < 1 {
+		stream.EmptyResponseRecoveryAttempts++
+	}
+	stream.mu.Unlock()
+	if attempts >= 1 {
+		return true, service.failStream(stream, "empty_response", errors.New(emptyResponseErrorText))
+	}
+	if currentTurnHasPromptContextSource(conversation, turnSeq, promptContextSourceEmptyResponseRecovery) {
+		return true, service.failStream(stream, "empty_response", errors.New(emptyResponseErrorText))
+	}
+	context := newPromptContextReminder(promptContextSourceEmptyResponseRecovery, "The previous provider pass ended without visible assistant output, possibly during context compaction. Continue from the latest conversation state and provide a concise visible response for the user. Do not end the turn silently.")
+	if _, err := service.appendConversationEntries(stream, conversationID, []HistoryEntry{newPromptContextEntry(turnSeq, requestID, context)}); err != nil {
+		return true, err
+	}
+	if err := service.syncSummaryCarryForward(conversationID, requestID, modelCallID); err != nil {
+		return true, err
+	}
+	if err := service.publishCheckpoint(requestID, conversationID); err != nil {
+		return true, err
+	}
+	if err := service.requestProviderAction(stream, providerActionResume); err != nil {
+		return true, err
+	}
+	log.Printf("forwarder empty provider response recovery scheduled request_id=%s conversation_id=%s", strings.TrimSpace(requestID), strings.TrimSpace(conversationID))
+	return true, nil
+}
+
+// Anthropic may end a stream with message_stop without a preceding
+// message_delta (for example when an upstream limit interrupts the pass).
+// Treat that marker as an empty completion unless visible output was emitted;
+// otherwise the client would receive a successful terminal state with no
+// assistant message and appear to stall.
+func isEmptyResponseFinishReason(finishReason string) bool {
+	switch strings.ToLower(strings.TrimSpace(finishReason)) {
+	case "stop", "message_stop":
+		return true
+	default:
+		return false
+	}
+}
+
 func (service *Service) handleSubagentEmptyStopAfterToolResult(stream *ActiveStream, conversationID string, turnSeq int64, requestID string, modelCallID string, finishReason string, accumulatedText string) (bool, error) {
-	if stream == nil || strings.TrimSpace(finishReason) != "stop" || strings.TrimSpace(accumulatedText) != "" {
+	if stream == nil || !isEmptyResponseFinishReason(finishReason) || strings.TrimSpace(accumulatedText) != "" {
 		return false, nil
 	}
 	conversation, _, _, err := service.snapshotCheckpointConversation(stream)

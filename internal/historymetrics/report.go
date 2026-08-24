@@ -5,11 +5,22 @@ type Summary struct {
 	TurnsTotal         int      `json:"turnsTotal"`
 	ValidTurnsTotal    int      `json:"validTurnsTotal"`
 	InvalidTurnsTotal  int      `json:"invalidTurnsTotal"`
+	OutputTokens       int64    `json:"outputTokens"`
 	RequestTokensTotal int64    `json:"requestTokensTotal"`
 	PromptTokensTotal  int64    `json:"promptTokensTotal"`
 	CacheReadTokens    int64    `json:"cacheReadTokens"`
 	CacheWriteTokens   int64    `json:"cacheWriteTokens"`
 	CacheHitRate       *float64 `json:"cacheHitRate"`
+}
+
+// canonicalTotalTokens keeps total token counts consistent with prompt
+// accounting, including cache reads and writes reported separately by the
+// provider.
+func canonicalTotalTokens(inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens int64) int64 {
+	return nonNegativeInt64(inputTokens) +
+		nonNegativeInt64(outputTokens) +
+		nonNegativeInt64(cacheReadTokens) +
+		nonNegativeInt64(cacheWriteTokens)
 }
 
 type Totals struct {

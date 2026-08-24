@@ -23,6 +23,7 @@ import (
 
 const (
 	compactionAutoReserveTokens      = 10000
+	compactionOutputSafetyTokens     = 8192
 	compactionTriggerRemainingTokens = 8192
 	compactionPreferredTailTurns     = 4
 	compactionMinimumTailTurns       = 1
@@ -147,7 +148,8 @@ func (service *Service) buildAutoCompactionPlan(stream *ActiveStream, conversati
 		return nil, nil
 	}
 	estimatedCompiledTokens := estimateCompiledPromptTokens(compiled)
-	reserveTokens := service.resolveCompactionReserveTokens(stream.ModelID)
+	forceCompaction := streamContextOverflowRecoveryPending(stream)
+	reserveTokens := service.resolveCompactionReserveTokens(stream.ModelID, contextWindowSize)
 	if reserveTokens <= 0 {
 		reserveTokens = conversation.AutoCompactionReserveTokens
 	}
@@ -162,7 +164,7 @@ func (service *Service) buildAutoCompactionPlan(stream *ActiveStream, conversati
 		int64(conversation.TokenDetailsUsedTokens),
 	)
 	pendingExceeded := conversation.AutoCompactionPending && contextTokens > 0 && contextTokens > budgetTokens
-	if !pendingExceeded && !preflightExceeded {
+	if !forceCompaction && !pendingExceeded && !preflightExceeded {
 		return nil, nil
 	}
 	usagePercent := 0.0
@@ -187,7 +189,13 @@ func (service *Service) buildAutoCompactionPlan(stream *ActiveStream, conversati
 	if err != nil {
 		return nil, err
 	}
-	if plan == nil && preflightExceeded {
+	if plan == nil && (preflightExceeded || forceCompaction) {
+		if forceCompaction {
+			return nil, compactionTerminalError{
+				code:    compactionOverflowTerminalCode,
+				message: "provider rejected the request as context-overflowed and no older turn was available for recovery compaction",
+			}
+		}
 		return nil, compactionTerminalError{
 			code: compactionOverflowTerminalCode,
 			message: fmt.Sprintf(
@@ -289,6 +297,7 @@ func (service *Service) beginPendingCompaction(stream *ActiveStream, plan *compa
 		return err
 	}
 	stream.mu.Lock()
+	stream.ContextOverflowRecoveryPending = false
 	pendingExec.ModelCallID = strings.TrimSpace(stream.CurrentModelCallID)
 	pendingExec.ProviderPass = stream.ProviderPassCount
 	stream.PendingCompaction = newPendingCompaction(plan)
@@ -864,10 +873,39 @@ func compactionContextWindowSize(conversation *ConversationFile) int64 {
 	return projectedConversationMaxTokens
 }
 
-func (service *Service) resolveCompactionReserveTokens(modelID string) int64 {
-	_ = service
-	_ = modelID
-	return compactionAutoReserveTokens
+func (service *Service) resolveCompactionReserveTokens(modelID string, contextWindowTokens int64) int64 {
+	reserveTokens := int64(providerDefaultMaxOutputTokens) + compactionOutputSafetyTokens
+	if service != nil && service.resolver != nil {
+		channel, err := service.resolver.SelectChannelForModel(context.Background(), strings.TrimSpace(modelID))
+		if err == nil && channel != nil {
+			configured := configuredProviderMaxOutputTokens(channel.Provider, channel.MaxTokens, channel.AnthropicMaxTokens)
+			if configured > 0 {
+				reserveTokens = int64(configured) + compactionOutputSafetyTokens
+			}
+		}
+	}
+	if contextWindowTokens > 0 {
+		maxReserve := contextWindowTokens - compactionReserveFloorTokens
+		if maxReserve < 1 {
+			maxReserve = 1
+		}
+		if reserveTokens > maxReserve {
+			reserveTokens = maxReserve
+		}
+	}
+	if reserveTokens < compactionReserveFloorTokens && contextWindowTokens > compactionReserveFloorTokens {
+		reserveTokens = compactionReserveFloorTokens
+	}
+	return reserveTokens
+}
+
+func streamContextOverflowRecoveryPending(stream *ActiveStream) bool {
+	if stream == nil {
+		return false
+	}
+	stream.mu.Lock()
+	defer stream.mu.Unlock()
+	return stream.ContextOverflowRecoveryPending
 }
 
 func parseManualCompactionDirective(latestUserText string) (string, bool) {
@@ -1442,8 +1480,12 @@ func autoCompactionPreservedEntryIndexes(entries []HistoryEntry, turnSeq int64, 
 	}
 	normalizedRequestID := strings.TrimSpace(requestID)
 	normalizedToolCallID := strings.TrimSpace(latestToolCallID)
+	latestRequestContextIndex := latestValidRequestContextIndex(entries)
 	latestToolCallIndex := -1
 	for index, entry := range entries {
+		if index == latestRequestContextIndex {
+			preserved[index] = struct{}{}
+		}
 		if entry.TurnSeq != turnSeq || strings.TrimSpace(entry.RequestID) != normalizedRequestID {
 			continue
 		}
@@ -1461,6 +1503,20 @@ func autoCompactionPreservedEntryIndexes(entries []HistoryEntry, turnSeq int64, 
 		preserved[carrierIndex] = struct{}{}
 	}
 	return preserved
+}
+
+func latestValidRequestContextIndex(entries []HistoryEntry) int {
+	for index := len(entries) - 1; index >= 0; index-- {
+		if strings.TrimSpace(entries[index].Kind) != "request_context" {
+			continue
+		}
+		context := &agentv1.RequestContext{}
+		if err := protojson.Unmarshal(entries[index].Payload, context); err != nil || proto.Size(context) == 0 {
+			continue
+		}
+		return index
+	}
+	return -1
 }
 
 func toolCallEntryNeedsReasoningCarrier(entry HistoryEntry) bool {
@@ -1520,7 +1576,7 @@ func historyEntryToolCallID(entry HistoryEntry) string {
 
 func shouldPreserveAutoCompactionEntry(entry HistoryEntry, latestToolCallID string) bool {
 	switch strings.TrimSpace(entry.Kind) {
-	case "request_context", "user_message":
+	case "user_message":
 		return true
 	case "tool_call", "tool_result":
 		toolCallID := historyEntryToolCallID(entry)

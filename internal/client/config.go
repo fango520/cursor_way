@@ -14,6 +14,14 @@ type UserConfig = serverconfig.Config
 
 // LoadUserConfig 用于处理与 LoadUserConfig 相关的逻辑。
 func (s *ProxyService) LoadUserConfig() (UserConfig, error) {
+	if s != nil {
+		s.configMu.Lock()
+		defer s.configMu.Unlock()
+	}
+	return s.loadUserConfig()
+}
+
+func (s *ProxyService) loadUserConfig() (UserConfig, error) {
 	if s == nil {
 		return serverconfig.DefaultConfig(), nil
 	}
@@ -33,6 +41,14 @@ func (s *ProxyService) LoadUserConfig() (UserConfig, error) {
 
 // SaveUserConfig 用于处理与 SaveUserConfig 相关的逻辑。
 func (s *ProxyService) SaveUserConfig(cfg UserConfig) error {
+	if s != nil {
+		s.configMu.Lock()
+		defer s.configMu.Unlock()
+	}
+	return s.saveUserConfig(cfg)
+}
+
+func (s *ProxyService) saveUserConfig(cfg UserConfig) error {
 	if s == nil {
 		return nil
 	}

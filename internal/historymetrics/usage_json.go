@@ -149,13 +149,14 @@ func LoadUsageSummary(path string) (Summary, error) {
 		CacheReadTokens:    doc.Totals.CacheReadTokens,
 		CacheWriteTokens:   doc.Totals.CacheWriteTokens,
 		PromptTokensTotal:  doc.Totals.InputTokens + doc.Totals.CacheReadTokens + doc.Totals.CacheWriteTokens,
-		RequestTokensTotal: doc.Totals.TotalTokens,
+		RequestTokensTotal: canonicalTotalTokens(doc.Totals.InputTokens, doc.Totals.OutputTokens, doc.Totals.CacheReadTokens, doc.Totals.CacheWriteTokens),
 	}
 	return Summary{
 		ProviderCallsTotal: int(doc.Totals.ProviderCalls),
 		TurnsTotal:         int(doc.Totals.TurnsTotal),
 		ValidTurnsTotal:    int(doc.Totals.ValidTurnsTotal),
 		InvalidTurnsTotal:  int(doc.Totals.InvalidTurnsTotal),
+		OutputTokens:       totals.OutputTokens,
 		RequestTokensTotal: totals.RequestTokensTotal,
 		PromptTokensTotal:  totals.PromptTokensTotal,
 		CacheReadTokens:    totals.CacheReadTokens,
@@ -249,7 +250,7 @@ func LoadUsageRecords(path string, query UsageRecordsQuery) (UsageRecordsData, e
 			OutputTokens:       doc.Totals.OutputTokens,
 			CacheReadTokens:    doc.Totals.CacheReadTokens,
 			CacheWriteTokens:   doc.Totals.CacheWriteTokens,
-			TotalTokens:        doc.Totals.TotalTokens,
+			TotalTokens:        canonicalTotalTokens(doc.Totals.InputTokens, doc.Totals.OutputTokens, doc.Totals.CacheReadTokens, doc.Totals.CacheWriteTokens),
 			CacheHitRate: percentageFromTokens(
 				doc.Totals.CacheReadTokens+doc.Totals.CacheWriteTokens,
 				doc.Totals.InputTokens+doc.Totals.CacheReadTokens+doc.Totals.CacheWriteTokens,
@@ -288,7 +289,40 @@ func loadUsageDocument(path string) (usageFileDocument, error) {
 	if doc.SchemaVersion == 0 {
 		doc.SchemaVersion = 1
 	}
+	normalizeUsageDocumentTokenTotals(&doc)
 	return doc, nil
+}
+
+func normalizeUsageDocumentTokenTotals(doc *usageFileDocument) {
+	if doc == nil {
+		return
+	}
+	doc.Totals.TotalTokens = canonicalTotalTokens(
+		doc.Totals.InputTokens,
+		doc.Totals.OutputTokens,
+		doc.Totals.CacheReadTokens,
+		doc.Totals.CacheWriteTokens,
+	)
+	for index := range doc.Daily {
+		doc.Daily[index].TotalTokens = canonicalTotalTokens(
+			doc.Daily[index].InputTokens,
+			doc.Daily[index].OutputTokens,
+			doc.Daily[index].CacheReadTokens,
+			doc.Daily[index].CacheWriteTokens,
+		)
+	}
+	for eventID, event := range doc.EventIndex {
+		event.TotalTokens = canonicalTotalTokens(event.InputTokens, event.OutputTokens, event.CacheReadTokens, event.CacheWriteTokens)
+		doc.EventIndex[eventID] = event
+	}
+	for index := range doc.RecentEvents {
+		doc.RecentEvents[index].TotalTokens = canonicalTotalTokens(
+			doc.RecentEvents[index].InputTokens,
+			doc.RecentEvents[index].OutputTokens,
+			doc.RecentEvents[index].CacheReadTokens,
+			doc.RecentEvents[index].CacheWriteTokens,
+		)
+	}
 }
 
 func parseUsageTime(value string) (time.Time, bool) {
@@ -321,10 +355,7 @@ func normalizeUsageEventKind(kind string) string {
 }
 
 func usageRecordFromEvent(event usageFileEvent) UsageRecord {
-	totalTokens := event.TotalTokens
-	if totalTokens <= 0 {
-		totalTokens = event.InputTokens + event.OutputTokens + event.CacheReadTokens + event.CacheWriteTokens
-	}
+	totalTokens := canonicalTotalTokens(event.InputTokens, event.OutputTokens, event.CacheReadTokens, event.CacheWriteTokens)
 	updatedAt := ""
 	if !event.UpdatedAt.IsZero() {
 		updatedAt = event.UpdatedAt.UTC().Format(time.RFC3339Nano)

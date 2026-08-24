@@ -8,7 +8,7 @@ info:
   description: "cursor way"
   copyright: "© 2026, cursor way"
   comments: "cursor way"
-  version: "1.0.45"
+  version: "1.0.49"
 
 dev_mode:
   root_path: .

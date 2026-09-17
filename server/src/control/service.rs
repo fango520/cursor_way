@@ -176,6 +176,10 @@ impl ControlService {
         &self.cursor_harness
     }
 
+    pub(super) async fn network_client(&self) -> Result<reqwest::Client> {
+        self.clients.default_client().await
+    }
+
     pub async fn license_status(&self) -> Result<LicenseStatus> {
         self.license.status().await
     }

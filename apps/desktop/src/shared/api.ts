@@ -151,6 +151,43 @@ export interface DesktopSettings {
   show_dock_icon: boolean;
 }
 
+export type RunMode = "protected" | "run_everything" | "unknown" | "";
+
+export interface CursorRunModeStatus {
+  os: string;
+  detected: boolean;
+  run_everything: boolean;
+  needs_run_everything: boolean;
+  source: string;
+  run_mode: RunMode;
+  approval_mode: string;
+  user_configured_policy_type: string;
+  sandbox_auto_run_setting_known: boolean;
+  sandbox_auto_run_setting_enabled: boolean;
+  state_db_path: string;
+  latest_log_path: string;
+  latest_log_time: string;
+  recent_sandbox_unsupported_error: boolean;
+  warning: string;
+  error: string;
+}
+
+export interface NetworkDiagnosticItem {
+  key: string;
+  title: string;
+  status: "success" | "warning" | "error" | "info";
+  detail: string;
+  suggestion?: string;
+  durationMs?: number;
+}
+
+export interface NetworkDiagnosticResult {
+  overallStatus: "success" | "warning" | "error";
+  summary: string;
+  checkedAt: string;
+  items: NetworkDiagnosticItem[];
+}
+
 export interface LicenseStatus {
   status: string;
   activated: boolean;
@@ -515,6 +552,8 @@ export const api = {
     return request<Overview>(`/overview${query ? `?${query}` : ""}`);
   },
   cursorHarness: () => request<CursorHarnessStatus>("/harness/cursor/status"),
+  cursorRunMode: () => request<CursorRunModeStatus>("/harness/cursor/run-mode"),
+  networkDiagnostics: () => request<NetworkDiagnosticResult>("/network/diagnostics"),
   initializeCursorCa: () => request<CursorHarnessStatus>("/harness/cursor/ca/initialize", { method: "POST" }),
   plugins: () => request<PluginDescriptor[]>("/plugins"),
   pluginOAuthBegin: (pluginId: string, resourceType: string, methodId: string) => request<PluginOAuthBegin>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/add/${encodeURIComponent(methodId)}/begin`, { method: "POST" }),

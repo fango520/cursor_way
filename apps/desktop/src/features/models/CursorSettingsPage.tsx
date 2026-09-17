@@ -27,7 +27,6 @@ export function CursorSettingsPage() {
   const [draft, setDraft] = useState<CursorModelDraft | null>(null);
   const [editing, setEditing] = useState<Model | null>(null);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
-  const [discovering, setDiscovering] = useState(false);
   const [caCommand, setCaCommand] = useState<string | null>(null);
   const [waitingForCaRefresh, setWaitingForCaRefresh] = useState(false);
   const [deleting, setDeleting] = useState<Model | null>(null);
@@ -87,27 +86,6 @@ export function CursorSettingsPage() {
       customHeadersText: JSON.stringify(model.custom_headers, null, 2),
       anthropicExtraParamsText: JSON.stringify(model.anthropic_extra_params, null, 2),
     });
-  };
-  const discover = async (): Promise<boolean> => {
-    if (!draft) return false;
-    setDiscovering(true);
-    try {
-      const custom_headers = parseHeaders(draft.customHeadersText);
-      const result = await api.discoverModels({
-        type: draft.model.type,
-        base_url: draft.model.base_url.trim(),
-        api_key: draft.model.api_key.trim(),
-        custom_headers_enabled: draft.model.custom_headers_enabled,
-        custom_headers,
-      });
-      setModelOptions([...new Set(result.models)]);
-      return true;
-    } catch (cause) {
-      message(errorText(cause));
-      return false;
-    } finally {
-      setDiscovering(false);
-    }
   };
   const persist = async (): Promise<Model | null> => {
     if (!draft) return null;
@@ -340,7 +318,7 @@ export function CursorSettingsPage() {
     </ConfirmDialog>
     <Modal fullHeight open={draft !== null} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || savingAndTesting} onClose={() => { if (editing && editorTesting) void cancelModelTest(editing.model_hash); setDraft(null); setEditing(null); }} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || savingAndTesting} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>
-        <CursorModelEditor draft={draft} modelOptions={modelOptions} discovering={discovering} onChange={setDraft} onDiscover={discover} />
+        <CursorModelEditor draft={draft} modelOptions={modelOptions} onChange={setDraft} />
       </>}
     </Modal>
     <ConfirmDialog open={caCommand !== null} title={t("安装本地 CA")} cancelLabel={t("关闭")} confirmLabel={t("打开终端")} onCancel={() => setCaCommand(null)} onConfirm={openCaTerminal}>

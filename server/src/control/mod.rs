@@ -4,6 +4,7 @@ mod calls;
 mod harness;
 mod license;
 mod models;
+mod network;
 mod overview;
 mod plugins;
 mod service;
@@ -132,6 +133,7 @@ pub fn api_router(service: ControlService) -> Router {
         )
         .route("/__byok-api__/api/models/order", put(models::reorder))
         .route("/__byok-api__/api/overview", get(overview::get))
+        .route("/__byok-api__/api/network/diagnostics", get(network::run))
         .route(
             "/__byok-api__/api/models/{model_hash}",
             put(models::update).delete(models::remove),
@@ -224,6 +226,10 @@ pub fn api_router(service: ControlService) -> Router {
         .route(
             "/__byok-api__/api/harness/cursor/status",
             get(harness::status),
+        )
+        .route(
+            "/__byok-api__/api/harness/cursor/run-mode",
+            get(harness::run_mode_status),
         )
         .route(
             "/__byok-api__/api/harness/cursor/ca/initialize",

@@ -3,6 +3,7 @@ mod account;
 mod ca;
 mod process;
 mod proxy;
+mod run_mode;
 mod settings;
 
 use std::{net::SocketAddr, sync::Arc};
@@ -62,6 +63,8 @@ pub struct CursorHarnessStatus {
     pub proxy_url: Option<String>,
     pub ca_install_command: Option<String>,
 }
+
+pub use run_mode::CursorRunModeStatus;
 
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct SetEnabled {
@@ -141,6 +144,10 @@ impl CursorHarness {
             proxy_url,
             ca_install_command: self.inner.ca.install_command(),
         })
+    }
+
+    pub async fn run_mode_status(&self) -> CursorRunModeStatus {
+        run_mode::detect().await
     }
 
     pub async fn initialize_ca(&self) -> Result<CursorHarnessStatus> {

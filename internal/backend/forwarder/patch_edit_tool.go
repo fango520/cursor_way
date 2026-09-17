@@ -491,7 +491,7 @@ func decodePatchEditArgs(raw []byte) (patchEditArgs, error) {
 	if err := json.Unmarshal(raw, &rawArgs); err != nil {
 		return patchEditArgs{}, fmt.Errorf("decode PatchEdit args failed: %w", err)
 	}
-	path, pathFound, pathValid := readJSONStringAny(rawArgs, "path", "file_path", "Path", "FilePath")
+	path, pathFound, pathValid := readJSONStringAny(rawArgs, "path", "file_path", "filePath", "Path", "FilePath")
 	oldString, oldFound, oldValid := readJSONStringAny(rawArgs, "old_string", "oldString", "OldString")
 	newString, newFound, newValid := readJSONStringAny(rawArgs, "new_string", "newString", "NewString")
 	replaceAll, replaceAllFound, replaceAllValid := readJSONBoolAny(rawArgs, "replace_all", "replaceAll", "ReplaceAll")

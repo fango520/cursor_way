@@ -341,7 +341,7 @@ func decodeWriteOperationArgs(raw []byte) (writeOperationArgs, error) {
 		return writeOperationArgs{}, fmt.Errorf("decode write args failed: %w", err)
 	}
 	result := writeOperationArgs{
-		Path:     firstNonEmpty(readStringAny(args["path"]), readStringAny(args["file_path"])),
+		Path:     firstNonEmpty(readStringAny(args["path"]), readStringAny(args["file_path"]), readStringAny(args["filePath"])),
 		Contents: firstNonEmpty(readStringAny(args["contents"]), readStringAny(args["content"]), readStringAny(args["stream_content"]), readStringAny(args["streamContent"])),
 	}
 	if strings.TrimSpace(result.Path) == "" {

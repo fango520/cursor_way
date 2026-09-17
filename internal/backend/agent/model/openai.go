@@ -2182,6 +2182,7 @@ func openAIResponsesMessageContent(message Message, assistant bool) ([]map[strin
 			parts = append(parts, map[string]any{
 				"type":      "input_image",
 				"image_url": dataURL,
+				"detail":    "auto",
 			})
 		default:
 			return nil, fmt.Errorf("unsupported openai responses content part type: %s", strings.TrimSpace(part.Type))

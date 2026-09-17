@@ -361,7 +361,7 @@ func decodeReadExecArgs(raw []byte) (readExecArgs, error) {
 		return readExecArgs{}, err
 	}
 	result := readExecArgs{
-		Path: strings.TrimSpace(readStringArg(args, "path")),
+		Path: strings.TrimSpace(readStringArg(args, "path", "file_path", "filePath")),
 	}
 	if result.Path == "" {
 		return result, fmt.Errorf("Read path is required")
@@ -416,13 +416,15 @@ func (bridge *Bridge) openRead(toolCall runtimecore.ToolInvocation) (*agentv1.Ag
 
 // openWrite 构造 Write 对应的执行桥请求。
 func (bridge *Bridge) openWrite(toolCall runtimecore.ToolInvocation) (*agentv1.AgentServerMessage, runtimecore.PendingExec, error) {
-	var args struct {
-		Path     string `json:"path"`
-		Contents string `json:"contents"`
-	}
-	if err := json.Unmarshal(toolCall.ArgsJSON, &args); err != nil {
+	args, err := decodeArgsMap(toolCall.ArgsJSON)
+	if err != nil {
 		return nil, runtimecore.PendingExec{}, fmt.Errorf("decode Write args failed: %w", err)
 	}
+	path := strings.TrimSpace(readStringArg(args, "path", "file_path", "filePath"))
+	if path == "" {
+		return nil, runtimecore.PendingExec{}, fmt.Errorf("Write path is required")
+	}
+	contents := readStringArg(args, "contents", "content", "stream_content", "streamContent")
 	messageID := bridge.nextID()
 	execID := fmt.Sprintf("exec-write-%d", time.Now().UnixNano())
 	encodingHint := "utf-8"
@@ -433,8 +435,8 @@ func (bridge *Bridge) openWrite(toolCall runtimecore.ToolInvocation) (*agentv1.A
 				ExecId: execID,
 				Message: &agentv1.ExecServerMessage_WriteArgs{
 					WriteArgs: &agentv1.WriteArgs{
-						Path:                        strings.TrimSpace(args.Path),
-						FileText:                    args.Contents,
+						Path:                        path,
+						FileText:                    contents,
 						EncodingHint:                &encodingHint,
 						ToolCallId:                  toolCall.CallID,
 						ReturnFileContentAfterWrite: true,
@@ -455,11 +457,13 @@ func (bridge *Bridge) openWrite(toolCall runtimecore.ToolInvocation) (*agentv1.A
 
 // openDelete 构造 Delete 对应的执行桥请求。
 func (bridge *Bridge) openDelete(toolCall runtimecore.ToolInvocation) (*agentv1.AgentServerMessage, runtimecore.PendingExec, error) {
-	var args struct {
-		Path string `json:"path"`
-	}
-	if err := json.Unmarshal(toolCall.ArgsJSON, &args); err != nil {
+	args, err := decodeArgsMap(toolCall.ArgsJSON)
+	if err != nil {
 		return nil, runtimecore.PendingExec{}, fmt.Errorf("decode Delete args failed: %w", err)
+	}
+	path := strings.TrimSpace(readStringArg(args, "path", "file_path", "filePath"))
+	if path == "" {
+		return nil, runtimecore.PendingExec{}, fmt.Errorf("Delete path is required")
 	}
 	messageID := bridge.nextID()
 	execID := fmt.Sprintf("exec-delete-%d", time.Now().UnixNano())
@@ -470,7 +474,7 @@ func (bridge *Bridge) openDelete(toolCall runtimecore.ToolInvocation) (*agentv1.
 				ExecId: execID,
 				Message: &agentv1.ExecServerMessage_DeleteArgs{
 					DeleteArgs: &agentv1.DeleteArgs{
-						Path:       strings.TrimSpace(args.Path),
+						Path:       path,
 						ToolCallId: toolCall.CallID,
 					},
 				},
@@ -1540,13 +1544,15 @@ func buildReadCompletedToolCall(toolCallID string, argsJSON []byte, result *agen
 
 // buildDeleteCompletedToolCall 构造 Delete 对应的完成态 ToolCall。
 func buildDeleteCompletedToolCall(toolCallID string, argsJSON []byte, result *agentv1.DeleteResult) *agentv1.ToolCall {
-	var args agentv1.DeleteArgs
-	_ = json.Unmarshal(argsJSON, &args)
-	args.ToolCallId = toolCallID
+	argsMap, _ := decodeArgsMap(argsJSON)
+	args := &agentv1.DeleteArgs{
+		Path:       strings.TrimSpace(readStringArg(argsMap, "path", "file_path", "filePath")),
+		ToolCallId: toolCallID,
+	}
 	return &agentv1.ToolCall{
 		Tool: &agentv1.ToolCall_DeleteToolCall{
 			DeleteToolCall: &agentv1.DeleteToolCall{
-				Args:   &args,
+				Args:   args,
 				Result: result,
 			},
 		},
@@ -2866,7 +2872,7 @@ func DecodeReadToolArgs(raw []byte) (*agentv1.ReadToolArgs, error) {
 		return nil, err
 	}
 	result := &agentv1.ReadToolArgs{
-		Path: strings.TrimSpace(readStringArg(args, "path")),
+		Path: strings.TrimSpace(readStringArg(args, "path", "file_path", "filePath")),
 	}
 	if result.Path == "" {
 		return result, fmt.Errorf("Read path is required")

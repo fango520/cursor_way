@@ -78,14 +78,14 @@ func decodeAwaitShellArgs(raw []byte) (awaitShellArgs, error) {
 		return awaitShellArgs{}, fmt.Errorf("decode AwaitShell args failed: %w", err)
 	}
 	result := awaitShellArgs{
-		ShellID: strings.TrimSpace(runtimecore.ReadStringArg(argsMap, "shell_id")),
-		TaskID:  strings.TrimSpace(runtimecore.ReadStringArg(argsMap, "task_id")),
+		ShellID: strings.TrimSpace(runtimecore.ReadStringArg(argsMap, "shell_id", "shellId")),
+		TaskID:  strings.TrimSpace(runtimecore.ReadStringArg(argsMap, "task_id", "taskId")),
 		Pattern: strings.TrimSpace(runtimecore.ReadStringArg(argsMap, "pattern")),
 	}
 	if result.ShellID == "" {
 		result.ShellID = result.TaskID
 	}
-	if value, found, err := runtimecore.ReadInt64Arg(argsMap, "block_until_ms"); err != nil {
+	if value, found, err := runtimecore.ReadInt64Arg(argsMap, "block_until_ms", "blockUntilMS"); err != nil {
 		return result, err
 	} else if found {
 		if value < 0 {

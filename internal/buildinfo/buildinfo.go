@@ -2,7 +2,7 @@ package buildinfo
 
 import "strings"
 
-const defaultVersion = "1.0.49-beta"
+const defaultVersion = "1.0.50"
 
 // Version is injected at build time from build/config.yml.
 var Version = defaultVersion

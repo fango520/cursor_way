@@ -314,7 +314,12 @@ func truncateProjectedReplayText(toolName string, text string, limit int) string
 	}
 	original := len(text)
 	notice := fmt.Sprintf("\n\n[truncated: %s result exceeded %d bytes; showing %d of %d bytes]", toolName, limit, limit, original)
-	for {
+	seenNotices := make(map[string]struct{}, 4)
+	for attempts := 0; attempts < 16; attempts++ {
+		if _, seen := seenNotices[notice]; seen {
+			return truncateProjectedUTF8(text, limit)
+		}
+		seenNotices[notice] = struct{}{}
 		keep := limit - len(notice)
 		if keep <= 0 {
 			return truncateProjectedUTF8(text, limit)
@@ -322,11 +327,12 @@ func truncateProjectedReplayText(toolName string, text string, limit int) string
 		kept := truncateProjectedUTF8(text, keep)
 		nextNotice := fmt.Sprintf("\n\n[truncated: %s result exceeded %d bytes; showing %d of %d bytes]", toolName, limit, len(kept), original)
 		output := strings.TrimRight(kept, "\n") + nextNotice
-		if len(output) <= limit || nextNotice == notice {
+		if len(output) <= limit {
 			return output
 		}
 		notice = nextNotice
 	}
+	return truncateProjectedUTF8(text, limit)
 }
 
 func truncateProjectedReplayTextMiddle(toolName string, text string, limit int) string {
@@ -338,7 +344,12 @@ func truncateProjectedReplayTextMiddle(toolName string, text string, limit int) 
 	}
 	original := len(text)
 	notice := fmt.Sprintf("\n\n[truncated: %s result exceeded %d bytes; omitted middle; showing %d of %d bytes]\n\n", toolName, limit, limit, original)
-	for {
+	seenNotices := make(map[string]struct{}, 4)
+	for attempts := 0; attempts < 16; attempts++ {
+		if _, seen := seenNotices[notice]; seen {
+			return truncateProjectedUTF8(text, limit)
+		}
+		seenNotices[notice] = struct{}{}
 		keep := limit - len(notice)
 		if keep <= 0 {
 			return truncateProjectedUTF8(text, limit)
@@ -350,11 +361,12 @@ func truncateProjectedReplayTextMiddle(toolName string, text string, limit int) 
 		kept := len(head) + len(tail)
 		nextNotice := fmt.Sprintf("\n\n[truncated: %s result exceeded %d bytes; omitted middle; showing %d of %d bytes]\n\n", toolName, limit, kept, original)
 		output := head + nextNotice + tail
-		if len(output) <= limit || nextNotice == notice {
+		if len(output) <= limit {
 			return output
 		}
 		notice = nextNotice
 	}
+	return truncateProjectedUTF8(text, limit)
 }
 
 func truncateProjectedUTF8(text string, limit int) string {

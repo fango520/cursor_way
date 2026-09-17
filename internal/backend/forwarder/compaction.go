@@ -28,6 +28,7 @@ const (
 	compactionPreferredTailTurns     = 4
 	compactionMinimumTailTurns       = 1
 	compactionReserveFloorTokens     = 8192
+	compactionReserveWindowPercent   = 10
 	compactionSummaryMaxChars        = 12000
 	compactionSummaryOutputMaxTokens = 4096
 	compactionTurnSnippetMaxChars    = 900
@@ -882,6 +883,15 @@ func (service *Service) resolveCompactionReserveTokens(modelID string, contextWi
 			if configured > 0 {
 				reserveTokens = int64(configured) + compactionOutputSafetyTokens
 			}
+		}
+	}
+	// Provider token accounting includes protocol and request overhead that our
+	// local estimator cannot observe. Keep a proportional buffer for large
+	// windows so an apparently-safe request does not repeatedly overflow.
+	if contextWindowTokens > 0 {
+		proportionalReserve := (contextWindowTokens*compactionReserveWindowPercent + 99) / 100
+		if proportionalReserve > reserveTokens {
+			reserveTokens = proportionalReserve
 		}
 	}
 	if contextWindowTokens > 0 {

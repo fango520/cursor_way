@@ -237,11 +237,13 @@ func (bridge *Bridge) openCreatePlan(toolCall runtimecore.ToolInvocation) (*agen
 
 // openWebSearch 构造 WebSearch 交互查询。
 func (bridge *Bridge) openWebSearch(toolCall runtimecore.ToolInvocation) (*agentv1.AgentServerMessage, runtimecore.PendingInteraction, error) {
-	var input struct {
-		SearchTerm string `json:"search_term"`
-	}
-	if err := json.Unmarshal(toolCall.ArgsJSON, &input); err != nil {
+	input, err := runtimecore.DecodeArgsMap(toolCall.ArgsJSON)
+	if err != nil {
 		return nil, runtimecore.PendingInteraction{}, fmt.Errorf("decode WebSearch args failed: %w", err)
+	}
+	searchTerm := strings.TrimSpace(runtimecore.ReadStringArg(input, "search_term", "query"))
+	if searchTerm == "" {
+		return nil, runtimecore.PendingInteraction{}, fmt.Errorf("WebSearch search_term is required")
 	}
 	messageID := bridge.nextMessageID()
 	serverMessage := &agentv1.AgentServerMessage{
@@ -251,7 +253,7 @@ func (bridge *Bridge) openWebSearch(toolCall runtimecore.ToolInvocation) (*agent
 				Query: &agentv1.InteractionQuery_WebSearchRequestQuery{
 					WebSearchRequestQuery: &agentv1.WebSearchRequestQuery{
 						Args: &agentv1.WebSearchArgs{
-							SearchTerm: input.SearchTerm,
+							SearchTerm: searchTerm,
 							ToolCallId: toolCall.CallID,
 						},
 					},

@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, type CursorHarnessStatus, type LlmCall, type Model, type ModelInput, type Overview, type PluginDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings } from "../api";
+import { api, type CursorHarnessStatus, type LicenseStatus, type LlmCall, type Model, type ModelInput, type Overview, type PluginDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings } from "../api";
 import { applyTheme, isThemeId, type ThemeId } from "../theme/theme";
 
 export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
@@ -23,6 +23,7 @@ export type AppSnapshot = {
   cursorBusy: boolean;
   pluginRuntime: PluginRuntimeStatus | null;
   plugins: PluginDescriptor[];
+  license: LicenseStatus;
 };
 
 const savedTheme = (): ThemeId => {
@@ -58,6 +59,16 @@ let snapshot: AppSnapshot = {
   cursorBusy: false,
   pluginRuntime: null,
   plugins: [],
+  license: {
+    status: "inactive",
+    activated: false,
+    license_code_masked: "",
+    access_token_expires_at: null,
+    refresh_token_expires_at: null,
+    synced_at_ms: null,
+    poll_interval_seconds: 60,
+    data: {},
+  },
 };
 
 const listeners = new Set<() => void>();
@@ -86,7 +97,7 @@ export const appStore = {
   async refresh() {
     update({ busy: true, error: null });
     try {
-      const [models, calls, overview, settings, ports, pricing, cursorHarness, pluginRuntime, plugins] = await Promise.all([
+      const [models, calls, overview, settings, ports, pricing, cursorHarness, pluginRuntime, plugins, license] = await Promise.all([
         api.models(),
         api.calls(),
         api.overview(),
@@ -96,8 +107,9 @@ export const appStore = {
         api.cursorHarness(),
         api.pluginRuntime(),
         api.plugins(),
+        api.licenseStatus().catch(() => snapshot.license),
       ]);
-      update({ models, calls, overview, detailed: settings.detailed, ports, pricing, cursorHarness, pluginRuntime, plugins });
+      update({ models, calls, overview, detailed: settings.detailed, ports, pricing, cursorHarness, pluginRuntime, plugins, license });
     } catch (cause) {
       update({ error: cause instanceof Error ? cause.message : String(cause) });
     } finally {
@@ -165,6 +177,19 @@ export const appStore = {
     } catch (cause) {
       update({ error: cause instanceof Error ? cause.message : String(cause) });
     }
+  },
+  async refreshLicense() {
+    try {
+      const license = await api.licenseStatus();
+      update({ license });
+      return license;
+    } catch (cause) {
+      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      return null;
+    }
+  },
+  setLicense(license: LicenseStatus) {
+    update({ license });
   },
   async removePluginConfiguration(pluginId: string) {
     await perform(async () => {

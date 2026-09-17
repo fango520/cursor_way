@@ -151,6 +151,17 @@ export interface DesktopSettings {
   show_dock_icon: boolean;
 }
 
+export interface LicenseStatus {
+  status: string;
+  activated: boolean;
+  license_code_masked: string;
+  access_token_expires_at: string | null;
+  refresh_token_expires_at: string | null;
+  synced_at_ms: number | null;
+  poll_interval_seconds: number;
+  data: Record<string, unknown>;
+}
+
 export interface CommitSettings {
   model_id: string;
   prompt: string;
@@ -554,4 +565,9 @@ export const api = {
   setCommitSettings: (settings: CommitSettings) => request<CommitSettingsView>("/settings/commit", { method: "PUT", body: JSON.stringify(settings) }),
   pricingSettings: () => request<TokenPricingSettings>("/settings/pricing"),
   setPricingSettings: (settings: TokenPricingSettings) => request<TokenPricingSettings>("/settings/pricing", { method: "PUT", body: JSON.stringify(settings) }),
+  licenseStatus: () => request<LicenseStatus>("/license"),
+  activateLicense: (code: string) => request<LicenseStatus>("/license/activate", { method: "POST", body: JSON.stringify({ code }) }),
+  syncLicense: () => request<LicenseStatus>("/license/sync", { method: "POST" }),
+  logoutLicense: () => request<LicenseStatus>("/license/logout", { method: "POST" }),
+  unbindLicense: (code: string) => request<LicenseStatus>("/license/unbind", { method: "POST", body: JSON.stringify({ code }) }),
 };

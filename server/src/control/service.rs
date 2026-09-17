@@ -18,6 +18,7 @@ use super::ads::{
 };
 
 use crate::{
+    license::{LicenseService, LicenseStatus},
     local_app::CursorHarness,
     model::{
         ContentPart, CursorRunTraceArtifact, CursorRunTraceSummary, LlmCallRequest,
@@ -43,6 +44,7 @@ pub struct ControlService {
     plugins: PluginRegistry,
     clients: crate::network::NetworkClients,
     app_version: String,
+    license: LicenseService,
     model_tests: Arc<Mutex<BTreeMap<String, CancellationToken>>>,
 }
 
@@ -155,6 +157,7 @@ impl ControlService {
         plugins: PluginRegistry,
         clients: crate::network::NetworkClients,
         app_version: String,
+        license: LicenseService,
     ) -> Result<Self> {
         Ok(Self {
             cursor_harness: CursorHarness::new(store.clone())?,
@@ -164,12 +167,43 @@ impl ControlService {
             plugins,
             clients,
             app_version,
+            license,
             model_tests: Arc::new(Mutex::new(BTreeMap::new())),
         })
     }
 
     pub fn cursor_harness(&self) -> &CursorHarness {
         &self.cursor_harness
+    }
+
+    pub async fn license_status(&self) -> Result<LicenseStatus> {
+        self.license.status().await
+    }
+
+    pub async fn activate_license(&self, code: &str) -> Result<LicenseStatus> {
+        self.license.activate(code).await
+    }
+
+    pub async fn sync_license(&self) -> Result<LicenseStatus> {
+        self.license.sync().await
+    }
+
+    pub async fn logout_license(&self) -> Result<LicenseStatus> {
+        self.license.logout().await
+    }
+
+    pub async fn unbind_license(&self, code: &str) -> Result<LicenseStatus> {
+        self.license.unbind(code).await
+    }
+
+    pub async fn set_cursor_enabled(
+        &self,
+        enabled: bool,
+    ) -> Result<crate::local_app::CursorHarnessStatus> {
+        if enabled {
+            self.license.require_active().await?;
+        }
+        self.cursor_harness.set_enabled(enabled).await
     }
 
     pub async fn plugins(&self) -> Vec<PluginDescriptor> {
@@ -386,6 +420,7 @@ impl ControlService {
         model_hash: &str,
         test_id: &str,
     ) -> Result<ModelConnectivityResult> {
+        self.license.require_active().await?;
         let cancellation = CancellationToken::new();
         let cancellation = {
             let mut tests = self

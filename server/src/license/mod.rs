@@ -1,0 +1,801 @@
+//! Owns Cursor Way's signed remote authorization state and request gate.
+//!
+//! The UI only receives [`LicenseStatus`]. Private device material and tokens
+//! are stored in a DPAPI-protected envelope on Windows.
+mod vault;
+
+use std::{fs, path::PathBuf, sync::Arc, time::Duration};
+
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use chrono::{DateTime, Utc};
+use reqwest::{header, StatusCode};
+use ring::{
+    rand::SystemRandom,
+    signature::{Ed25519KeyPair, KeyPair, UnparsedPublicKey, ED25519},
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use tokio::sync::Mutex;
+
+use crate::{config, network::NetworkClients, store::Store, Error, Result};
+
+const API_BASE: &str = "https://cursor.vei1.com/api/cursor/v1";
+const PROTOCOL_VERSION: u8 = 2;
+const RESPONSE_KEY_ID: &str = "f2c3b9078fda255b";
+const RESPONSE_PUBLIC_KEY: &str = "jUdAraP5gT2U94fD7yIG5opWwkkeJLWhglOOgp2UhTQ";
+const TOKEN_REFRESH_MARGIN_SECONDS: i64 = 120;
+const STATE_FILE: &str = "license-v2.json";
+
+#[derive(Clone)]
+pub struct LicenseService {
+    store: Store,
+    clients: NetworkClients,
+    app_version: String,
+    state_path: Arc<PathBuf>,
+    operation: Arc<Mutex<()>>,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct LicenseStatus {
+    pub status: String,
+    pub activated: bool,
+    pub license_code_masked: String,
+    pub access_token_expires_at: Option<String>,
+    pub refresh_token_expires_at: Option<String>,
+    pub synced_at_ms: Option<i64>,
+    pub poll_interval_seconds: u64,
+    pub data: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+pub struct ActivateInput {
+    pub code: String,
+}
+
+#[derive(Deserialize)]
+pub struct UnbindInput {
+    pub code: String,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+struct StoredState {
+    protocol_version: u8,
+    device_id: String,
+    device_public_key: String,
+    secret: String,
+    status: String,
+    license_code_masked: String,
+    access_token_expires_at: Option<String>,
+    refresh_token_expires_at: Option<String>,
+    synced_at_ms: Option<i64>,
+    poll_interval_seconds: u64,
+    data: serde_json::Value,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+struct StoredSecret {
+    private_key_pkcs8: String,
+    access_token: String,
+    refresh_token: String,
+    license_code: String,
+}
+
+#[derive(Deserialize)]
+struct RemoteEnvelope {
+    #[serde(default)]
+    code: serde_json::Value,
+    #[serde(default, alias = "message")]
+    msg: String,
+    #[serde(default)]
+    data: serde_json::Value,
+}
+
+enum LicenseFailure {
+    Api { code: String, message: String },
+    Local(Error),
+}
+
+impl From<Error> for LicenseFailure {
+    fn from(value: Error) -> Self {
+        Self::Local(value)
+    }
+}
+
+impl LicenseFailure {
+    fn into_error(self) -> Error {
+        match self {
+            Self::Api { message, .. } => Error::Provider(message),
+            Self::Local(error) => error,
+        }
+    }
+}
+
+impl LicenseService {
+    pub fn new(store: Store, clients: NetworkClients, app_version: String) -> Result<Self> {
+        Ok(Self {
+            store,
+            clients,
+            app_version,
+            state_path: Arc::new(config::managed_data_dir()?.join(STATE_FILE)),
+            operation: Arc::new(Mutex::new(())),
+        })
+    }
+
+    pub async fn status(&self) -> Result<LicenseStatus> {
+        Ok(public_status(&self.load_state()?))
+    }
+
+    pub async fn activate(&self, code: &str) -> Result<LicenseStatus> {
+        let _operation = self.operation.lock().await;
+        let code = code.trim();
+        if code.is_empty() {
+            return Err(Error::Config("请输入激活码".into()));
+        }
+        let mut state = self.load_state()?;
+        let device_id = self.store.installation_id().await?;
+        let mut secret = self.load_secret(&state)?;
+        let key_pair = self.ensure_identity(&mut state, &mut secret, &device_id)?;
+        let payload = serde_json::json!({
+            "license_code": code,
+            "device_id": device_id,
+            "app_version": self.app_version,
+            "platform": std::env::consts::OS,
+            "device_public_key": state.device_public_key,
+        });
+        let data = self
+            .request(
+                &key_pair,
+                "/license/activate",
+                payload,
+                None,
+                &[
+                    code,
+                    &device_id,
+                    &self.app_version,
+                    std::env::consts::OS,
+                    &state.device_public_key,
+                ],
+            )
+            .await
+            .map_err(LicenseFailure::into_error)?;
+        self.apply_response(&mut state, &mut secret, code, data)?;
+        self.save(&state, &secret)?;
+        Ok(public_status(&state))
+    }
+
+    pub async fn sync(&self) -> Result<LicenseStatus> {
+        let _operation = self.operation.lock().await;
+        let mut state = self.load_state()?;
+        let mut secret = self.load_secret(&state)?;
+        let key_pair = self.key_pair(&secret)?;
+        if token_expires_soon(state.access_token_expires_at.as_deref()) {
+            self.refresh(&mut state, &mut secret, &key_pair).await?;
+        }
+        let response = self.sync_request(&state, &secret, &key_pair).await;
+        let data = match response {
+            Ok(data) => data,
+            Err(LicenseFailure::Api { code, .. }) if code == "1021" => {
+                self.refresh(&mut state, &mut secret, &key_pair).await?;
+                self.sync_request(&state, &secret, &key_pair)
+                    .await
+                    .map_err(LicenseFailure::into_error)?
+            }
+            Err(error) => return Err(error.into_error()),
+        };
+        let code = secret.license_code.clone();
+        self.apply_response(&mut state, &mut secret, &code, data)?;
+        self.save(&state, &secret)?;
+        Ok(public_status(&state))
+    }
+
+    pub async fn logout(&self) -> Result<LicenseStatus> {
+        let _operation = self.operation.lock().await;
+        let mut state = self.load_state()?;
+        let mut secret = self.load_secret(&state)?;
+        if secret.access_token.is_empty() {
+            return Ok(public_status(&state));
+        }
+        let key_pair = self.key_pair(&secret)?;
+        let payload = serde_json::json!({
+            "access_token": secret.access_token,
+            "license_token": secret.access_token,
+            "device_id": state.device_id,
+            "app_version": self.app_version,
+            "platform": std::env::consts::OS,
+        });
+        let request = self
+            .request(
+                &key_pair,
+                "/license/logout",
+                payload,
+                Some(&secret.access_token),
+                &[
+                    &secret.access_token,
+                    &state.device_id,
+                    &self.app_version,
+                    std::env::consts::OS,
+                ],
+            )
+            .await;
+        if let Err(error) = request {
+            if !matches!(error, LicenseFailure::Api { ref code, .. } if code == "1006" || code == "1010")
+            {
+                return Err(error.into_error());
+            }
+        }
+        secret.access_token.clear();
+        secret.refresh_token.clear();
+        secret.license_code.clear();
+        state.status = "inactive".into();
+        state.license_code_masked.clear();
+        state.access_token_expires_at = None;
+        state.refresh_token_expires_at = None;
+        state.synced_at_ms = None;
+        state.data = serde_json::json!({});
+        self.save(&state, &secret)?;
+        Ok(public_status(&state))
+    }
+
+    pub async fn unbind(&self, code: &str) -> Result<LicenseStatus> {
+        let _operation = self.operation.lock().await;
+        let code = code.trim();
+        if code.is_empty() {
+            return Err(Error::Config("请输入激活码".into()));
+        }
+        let mut state = self.load_state()?;
+        let mut secret = self.load_secret(&state)?;
+        let device_id = if state.device_id.is_empty() {
+            self.store.installation_id().await?
+        } else {
+            state.device_id.clone()
+        };
+        state.device_id = device_id.clone();
+        let mut payload = serde_json::json!({
+            "license_code": code,
+            "device_id": device_id,
+            "app_version": self.app_version,
+            "platform": std::env::consts::OS,
+        });
+        let response = if secret.access_token.is_empty() || secret.private_key_pkcs8.is_empty() {
+            self.request_recovery(
+                "/license/unbind-device",
+                payload,
+                &[
+                    code,
+                    &state.device_id,
+                    &self.app_version,
+                    std::env::consts::OS,
+                ],
+            )
+            .await
+        } else {
+            payload["access_token"] = secret.access_token.clone().into();
+            payload["license_token"] = secret.access_token.clone().into();
+            let key_pair = self.key_pair(&secret)?;
+            self.request(
+                &key_pair,
+                "/license/unbind-device",
+                payload,
+                Some(&secret.access_token),
+                &[
+                    &secret.access_token,
+                    code,
+                    &state.device_id,
+                    &self.app_version,
+                    std::env::consts::OS,
+                ],
+            )
+            .await
+        };
+        response.map_err(LicenseFailure::into_error)?;
+        secret.access_token.clear();
+        secret.refresh_token.clear();
+        secret.license_code.clear();
+        state.status = "inactive".into();
+        state.license_code_masked.clear();
+        state.access_token_expires_at = None;
+        state.refresh_token_expires_at = None;
+        state.synced_at_ms = None;
+        state.data = serde_json::json!({});
+        self.save(&state, &secret)?;
+        Ok(public_status(&state))
+    }
+
+    pub async fn require_active(&self) -> Result<()> {
+        let state = self.load_state()?;
+        if !state.status.eq_ignore_ascii_case("active") {
+            return Err(Error::Provider(
+                "本地模型服务需要有效授权，请在 Cursor Way 中激活或同步授权".into(),
+            ));
+        }
+        if !token_expires_soon(state.access_token_expires_at.as_deref()) {
+            return Ok(());
+        }
+        let refreshed = self.sync().await?;
+        if refreshed.activated && !token_expires_soon(refreshed.access_token_expires_at.as_deref())
+        {
+            Ok(())
+        } else {
+            Err(Error::Provider(
+                "本地模型服务授权已过期，请重新激活或同步授权".into(),
+            ))
+        }
+    }
+
+    async fn sync_request(
+        &self,
+        state: &StoredState,
+        secret: &StoredSecret,
+        key_pair: &Ed25519KeyPair,
+    ) -> std::result::Result<serde_json::Value, LicenseFailure> {
+        if secret.access_token.is_empty() {
+            return Err(LicenseFailure::Local(Error::Config("请先激活授权".into())));
+        }
+        let payload = serde_json::json!({
+            "access_token": secret.access_token,
+            "license_token": secret.access_token,
+            "device_id": state.device_id,
+            "app_version": self.app_version,
+            "platform": std::env::consts::OS,
+        });
+        self.request(
+            key_pair,
+            "/license/sync",
+            payload,
+            Some(&secret.access_token),
+            &[
+                &secret.access_token,
+                &state.device_id,
+                &self.app_version,
+                std::env::consts::OS,
+            ],
+        )
+        .await
+    }
+
+    async fn refresh(
+        &self,
+        state: &mut StoredState,
+        secret: &mut StoredSecret,
+        key_pair: &Ed25519KeyPair,
+    ) -> Result<()> {
+        if secret.refresh_token.is_empty() {
+            return Err(Error::Config("授权已过期，请重新激活".into()));
+        }
+        let payload = serde_json::json!({
+            "refresh_token": secret.refresh_token,
+            "device_id": state.device_id,
+            "app_version": self.app_version,
+            "platform": std::env::consts::OS,
+        });
+        let data = self
+            .request(
+                key_pair,
+                "/license/refresh",
+                payload,
+                None,
+                &[
+                    &secret.refresh_token,
+                    &state.device_id,
+                    &self.app_version,
+                    std::env::consts::OS,
+                ],
+            )
+            .await
+            .map_err(LicenseFailure::into_error)?;
+        let license_code = secret.license_code.clone();
+        self.apply_response(state, secret, &license_code, data)?;
+        self.save(state, secret)
+    }
+
+    fn ensure_identity(
+        &self,
+        state: &mut StoredState,
+        secret: &mut StoredSecret,
+        device_id: &str,
+    ) -> Result<Ed25519KeyPair> {
+        state.protocol_version = PROTOCOL_VERSION;
+        state.device_id = device_id.into();
+        if !secret.private_key_pkcs8.is_empty() && !state.device_public_key.is_empty() {
+            return self.key_pair(secret);
+        }
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&SystemRandom::new())
+            .map_err(|_| Error::Config("无法生成授权设备密钥".into()))?;
+        let key_pair = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref())
+            .map_err(|_| Error::Config("生成的授权设备密钥无效".into()))?;
+        state.device_public_key = URL_SAFE_NO_PAD.encode(key_pair.public_key().as_ref());
+        secret.private_key_pkcs8 = URL_SAFE_NO_PAD.encode(pkcs8.as_ref());
+        Ok(key_pair)
+    }
+
+    fn key_pair(&self, secret: &StoredSecret) -> Result<Ed25519KeyPair> {
+        let bytes = URL_SAFE_NO_PAD
+            .decode(&secret.private_key_pkcs8)
+            .map_err(|_| Error::Config("本地授权设备密钥格式无效，请重新激活".into()))?;
+        Ed25519KeyPair::from_pkcs8(&bytes)
+            .map_err(|_| Error::Config("本地授权设备密钥无效，请重新激活".into()))
+    }
+
+    async fn request(
+        &self,
+        key_pair: &Ed25519KeyPair,
+        endpoint: &str,
+        mut payload: serde_json::Value,
+        bearer: Option<&str>,
+        parts: &[&str],
+    ) -> std::result::Result<serde_json::Value, LicenseFailure> {
+        let nonce = random_text(24).map_err(LicenseFailure::Local)?;
+        let request_id = uuid::Uuid::new_v4().to_string();
+        let timestamp = Utc::now().timestamp();
+        let object = payload.as_object_mut().ok_or_else(|| {
+            LicenseFailure::Local(Error::Config("license request is invalid".into()))
+        })?;
+        object.insert("protocol_version".into(), PROTOCOL_VERSION.into());
+        object.insert("timestamp".into(), timestamp.into());
+        object.insert("nonce".into(), nonce.clone().into());
+        object.insert("request_id".into(), request_id.clone().into());
+        let signature = key_pair.sign(&request_message(
+            endpoint,
+            timestamp,
+            &nonce,
+            &request_id,
+            parts,
+        ));
+        object.insert(
+            "device_signature".into(),
+            URL_SAFE_NO_PAD.encode(signature.as_ref()).into(),
+        );
+        self.send(endpoint, payload, bearer, &request_id).await
+    }
+
+    async fn request_recovery(
+        &self,
+        endpoint: &str,
+        mut payload: serde_json::Value,
+        parts: &[&str],
+    ) -> std::result::Result<serde_json::Value, LicenseFailure> {
+        let nonce = random_text(24).map_err(LicenseFailure::Local)?;
+        let request_id = uuid::Uuid::new_v4().to_string();
+        let timestamp = Utc::now().timestamp();
+        let object = payload.as_object_mut().ok_or_else(|| {
+            LicenseFailure::Local(Error::Config("license request is invalid".into()))
+        })?;
+        object.insert("protocol_version".into(), PROTOCOL_VERSION.into());
+        object.insert("timestamp".into(), timestamp.into());
+        object.insert("nonce".into(), nonce.clone().into());
+        object.insert("request_id".into(), request_id.clone().into());
+        let _ = parts;
+        self.send(endpoint, payload, None, &request_id).await
+    }
+
+    async fn send(
+        &self,
+        endpoint: &str,
+        payload: serde_json::Value,
+        bearer: Option<&str>,
+        request_id: &str,
+    ) -> std::result::Result<serde_json::Value, LicenseFailure> {
+        let client = self
+            .clients
+            .default_client()
+            .await
+            .map_err(LicenseFailure::Local)?;
+        let mut request = client
+            .post(format!("{API_BASE}{endpoint}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("X-Cursor-Protocol-Version", "2")
+            .header(
+                header::USER_AGENT,
+                format!("cursor-way/{}", self.app_version),
+            )
+            .json(&payload)
+            .timeout(Duration::from_secs(30));
+        if let Some(token) = bearer.filter(|token| !token.is_empty()) {
+            request = request.bearer_auth(token);
+        }
+        let response = request
+            .send()
+            .await
+            .map_err(|error| LicenseFailure::Local(error.into()))?;
+        let status = response.status();
+        let headers = response.headers().clone();
+        let body = response
+            .bytes()
+            .await
+            .map_err(|error| LicenseFailure::Local(error.into()))?;
+        if body.len() > 2 * 1024 * 1024 {
+            return Err(LicenseFailure::Local(Error::Provider(
+                "授权服务响应超过安全上限".into(),
+            )));
+        }
+        if !status.is_success() && !headers.contains_key("X-Cursor-Response-Signature") {
+            let retry_after = headers
+                .get(header::RETRY_AFTER)
+                .and_then(|value| value.to_str().ok())
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(|value| format!("，请在 {value} 秒后重试"))
+                .unwrap_or_default();
+            return Err(LicenseFailure::Api {
+                code: status.as_u16().to_string(),
+                message: format!("{}{retry_after}", http_message(status)),
+            });
+        }
+        verify_response(&headers, &body, request_id).map_err(LicenseFailure::Local)?;
+        let envelope: RemoteEnvelope = serde_json::from_slice(&body)
+            .map_err(|_| LicenseFailure::Local(Error::Provider("授权服务响应格式无效".into())))?;
+        let code = json_code(&envelope.code);
+        if !status.is_success() || code != "1" {
+            return Err(LicenseFailure::Api {
+                code: if code.is_empty() {
+                    status.as_u16().to_string()
+                } else {
+                    code
+                },
+                message: if envelope.msg.trim().is_empty() {
+                    http_message(status).into()
+                } else {
+                    envelope.msg
+                },
+            });
+        }
+        Ok(envelope.data)
+    }
+
+    fn apply_response(
+        &self,
+        state: &mut StoredState,
+        secret: &mut StoredSecret,
+        license_code: &str,
+        data: serde_json::Value,
+    ) -> Result<()> {
+        let object = data
+            .as_object()
+            .ok_or_else(|| Error::Provider("授权服务响应缺少授权数据".into()))?;
+        let access = string_value(object.get("access_token"))
+            .or_else(|| string_value(object.get("license_token")))
+            .unwrap_or_else(|| secret.access_token.clone());
+        let refresh = string_value(object.get("refresh_token"))
+            .unwrap_or_else(|| secret.refresh_token.clone());
+        if access.is_empty() || refresh.is_empty() {
+            return Err(Error::Provider("授权服务未返回完整令牌".into()));
+        }
+        secret.access_token = access;
+        secret.refresh_token = refresh;
+        secret.license_code = license_code.into();
+        state.protocol_version = PROTOCOL_VERSION;
+        state.status = string_value(object.get("status")).unwrap_or_else(|| "active".into());
+        state.license_code_masked = string_value(object.get("license_code_masked"))
+            .unwrap_or_else(|| mask_code(license_code));
+        state.access_token_expires_at = string_value(object.get("access_token_expires_at"));
+        state.refresh_token_expires_at = string_value(object.get("refresh_token_expires_at"));
+        state.poll_interval_seconds = number_value(object.get("poll_interval"))
+            .or_else(|| number_value(object.get("poll_interval_seconds")))
+            .unwrap_or(60)
+            .clamp(60, 300);
+        state.synced_at_ms = Some(Utc::now().timestamp_millis());
+        state.data = redact_data(data);
+        Ok(())
+    }
+
+    fn load_state(&self) -> Result<StoredState> {
+        match fs::read(&*self.state_path) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|_| Error::Config("本地授权状态格式无效，请重新激活".into())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(StoredState {
+                protocol_version: PROTOCOL_VERSION,
+                status: "inactive".into(),
+                data: serde_json::json!({}),
+                ..StoredState::default()
+            }),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    fn load_secret(&self, state: &StoredState) -> Result<StoredSecret> {
+        if state.secret.is_empty() {
+            return Ok(StoredSecret::default());
+        }
+        let plaintext = vault::unprotect(&state.secret)?;
+        serde_json::from_slice(&plaintext)
+            .map_err(|_| Error::Config("本地授权密钥无法读取，请重新激活".into()))
+    }
+
+    fn save(&self, state: &StoredState, secret: &StoredSecret) -> Result<()> {
+        let mut state = state.clone();
+        let secret = serde_json::to_vec(secret)?;
+        state.secret = vault::protect(&secret)?;
+        let bytes = serde_json::to_vec_pretty(&state)?;
+        let directory = self
+            .state_path
+            .parent()
+            .ok_or_else(|| Error::Config("license state path has no parent".into()))?;
+        fs::create_dir_all(directory)?;
+        let temporary = self.state_path.with_extension("json.tmp");
+        fs::write(&temporary, bytes)?;
+        fs::rename(&temporary, &*self.state_path)?;
+        Ok(())
+    }
+}
+
+impl Clone for StoredState {
+    fn clone(&self) -> Self {
+        Self {
+            protocol_version: self.protocol_version,
+            device_id: self.device_id.clone(),
+            device_public_key: self.device_public_key.clone(),
+            secret: self.secret.clone(),
+            status: self.status.clone(),
+            license_code_masked: self.license_code_masked.clone(),
+            access_token_expires_at: self.access_token_expires_at.clone(),
+            refresh_token_expires_at: self.refresh_token_expires_at.clone(),
+            synced_at_ms: self.synced_at_ms,
+            poll_interval_seconds: self.poll_interval_seconds,
+            data: self.data.clone(),
+        }
+    }
+}
+
+fn public_status(state: &StoredState) -> LicenseStatus {
+    LicenseStatus {
+        status: state.status.clone(),
+        activated: state.status.eq_ignore_ascii_case("active"),
+        license_code_masked: state.license_code_masked.clone(),
+        access_token_expires_at: state.access_token_expires_at.clone(),
+        refresh_token_expires_at: state.refresh_token_expires_at.clone(),
+        synced_at_ms: state.synced_at_ms,
+        poll_interval_seconds: state.poll_interval_seconds,
+        data: state.data.clone(),
+    }
+}
+
+fn request_message(
+    endpoint: &str,
+    timestamp: i64,
+    nonce: &str,
+    request_id: &str,
+    parts: &[&str],
+) -> Vec<u8> {
+    let mut lines = vec![
+        "CURSOR-LICENSE-REQUEST-V2".to_string(),
+        "POST".to_string(),
+        endpoint.to_string(),
+        timestamp.to_string(),
+        nonce.to_string(),
+        request_id.to_string(),
+    ];
+    lines.extend(
+        parts
+            .iter()
+            .map(|part| URL_SAFE_NO_PAD.encode(part.as_bytes())),
+    );
+    lines.join("\n").into_bytes()
+}
+
+fn verify_response(
+    headers: &reqwest::header::HeaderMap,
+    body: &[u8],
+    request_id: &str,
+) -> Result<()> {
+    if header_value(headers, "X-Cursor-Signature-Version") != "2"
+        || header_value(headers, "X-Cursor-Signing-Key-Id") != RESPONSE_KEY_ID
+        || header_value(headers, "X-Cursor-Request-Id") != request_id
+    {
+        return Err(Error::Provider("授权服务响应安全校验失败".into()));
+    }
+    let timestamp = header_value(headers, "X-Cursor-Response-Timestamp");
+    let timestamp = timestamp
+        .parse::<i64>()
+        .map_err(|_| Error::Provider("授权服务响应时间无效".into()))?;
+    if (Utc::now().timestamp() - timestamp).unsigned_abs() > 120 {
+        return Err(Error::Provider(
+            "授权服务响应时间已过期，请检查系统时间".into(),
+        ));
+    }
+    let signature = URL_SAFE_NO_PAD
+        .decode(header_value(headers, "X-Cursor-Response-Signature"))
+        .map_err(|_| Error::Provider("授权服务响应签名无效".into()))?;
+    let public_key = URL_SAFE_NO_PAD
+        .decode(RESPONSE_PUBLIC_KEY)
+        .map_err(|_| Error::Config("内置授权响应公钥无效".into()))?;
+    let body_hash = hex::encode(Sha256::digest(body));
+    let message = format!("CURSOR-LICENSE-RESPONSE-V2\n{timestamp}\n{request_id}\n{body_hash}");
+    UnparsedPublicKey::new(&ED25519, public_key)
+        .verify(message.as_bytes(), &signature)
+        .map_err(|_| Error::Provider("授权服务响应签名不匹配".into()))
+}
+
+fn random_text(bytes: usize) -> Result<String> {
+    let mut value = vec![0; bytes];
+    ring::rand::SecureRandom::fill(&SystemRandom::new(), &mut value)
+        .map_err(|_| Error::Config("无法生成授权随机数".into()))?;
+    Ok(URL_SAFE_NO_PAD.encode(value))
+}
+
+fn token_expires_soon(value: Option<&str>) -> bool {
+    let Some(value) = value else { return true };
+    let parsed = DateTime::parse_from_rfc3339(value)
+        .map(|value| value.with_timezone(&Utc))
+        .or_else(|_| {
+            DateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%z")
+                .map(|value| value.with_timezone(&Utc))
+        });
+    parsed
+        .map(|value| value.timestamp() - Utc::now().timestamp() <= TOKEN_REFRESH_MARGIN_SECONDS)
+        .unwrap_or(true)
+}
+
+fn json_code(value: &serde_json::Value) -> String {
+    match value {
+        serde_json::Value::String(value) => value.trim().to_string(),
+        serde_json::Value::Number(value) => value.to_string(),
+        _ => String::new(),
+    }
+}
+
+fn string_value(value: Option<&serde_json::Value>) -> Option<String> {
+    value
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+}
+
+fn number_value(value: Option<&serde_json::Value>) -> Option<u64> {
+    value.and_then(serde_json::Value::as_u64)
+}
+
+fn header_value<'a>(headers: &'a reqwest::header::HeaderMap, name: &str) -> &'a str {
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .trim()
+}
+
+fn mask_code(value: &str) -> String {
+    let value = value.trim();
+    if value.len() <= 8 {
+        return "已激活".into();
+    }
+    format!("{}****{}", &value[..4], &value[value.len() - 4..])
+}
+
+fn http_message(status: StatusCode) -> &'static str {
+    match status {
+        StatusCode::TOO_MANY_REQUESTS => "授权请求过于频繁，请稍后重试",
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => "授权状态无效，请重新激活",
+        _ if status.is_server_error() => "授权服务暂时不可用，请稍后重试",
+        _ => "授权服务请求失败",
+    }
+}
+
+fn redact_data(value: serde_json::Value) -> serde_json::Value {
+    match value {
+        serde_json::Value::Array(values) => {
+            serde_json::Value::Array(values.into_iter().map(redact_data).collect())
+        }
+        serde_json::Value::Object(values) => serde_json::Value::Object(
+            values
+                .into_iter()
+                .filter_map(|(key, value)| {
+                    let normalized = key.to_ascii_lowercase();
+                    if matches!(
+                        normalized.as_str(),
+                        "access_token"
+                            | "refresh_token"
+                            | "license_token"
+                            | "license_code"
+                            | "device_signature"
+                            | "device_private_key"
+                    ) {
+                        None
+                    } else {
+                        Some((key, redact_data(value)))
+                    }
+                })
+                .collect(),
+        ),
+        value => value,
+    }
+}

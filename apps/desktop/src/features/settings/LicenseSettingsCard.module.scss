@@ -1,0 +1,8 @@
+.body { display: grid; gap: 14px; padding: 16px; }
+.statusRow, .activateRow, .actions { display: flex; align-items: end; gap: 12px; }
+.statusRow { align-items: center; justify-content: space-between; }
+.statusRow > div { display: grid; gap: 5px; }
+.statusRow small, .meta { color: var(--vscode-descriptionForeground); font-size: 0.85em; }
+.activateRow label { flex: 1; }
+.actions { align-items: center; }
+@media (max-width: 680px) { .activateRow { align-items: stretch; flex-direction: column; } }

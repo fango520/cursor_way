@@ -299,6 +299,7 @@ async fn bidi_handler(
         )
         .await;
     }
+    registry.require_active_license().await?;
     let parent = match parent_headers(&parts.headers) {
         Ok(parent) => parent,
         Err(error) => {

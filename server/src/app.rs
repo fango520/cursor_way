@@ -12,6 +12,7 @@ use crate::{
         prompting::{PromptAssets, PromptCompiler},
         transport::TransportRegistry,
     },
+    license::LicenseService,
     local_app::CursorHarness,
     plugin::{PluginRegistry, PluginRuntime},
     provider::ProviderRouter,
@@ -45,6 +46,8 @@ impl App {
             config.app_version.clone(),
         )?;
         let clients = crate::network::NetworkClients::new(store.clone());
+        let license =
+            LicenseService::new(store.clone(), clients.clone(), config.app_version.clone())?;
         let provider = std::sync::Arc::new(ProviderRouter::new(
             store.clone(),
             plugins.clone(),
@@ -52,12 +55,13 @@ impl App {
             config.provider_request_timeout,
             config.provider_stream_idle_timeout,
         ));
-        let registry = TransportRegistry::with_plugins(
+        let registry = TransportRegistry::with_plugins_and_license(
             store.clone(),
             provider.clone(),
             compiler,
             WebCache::managed()?,
             plugins.clone(),
+            license.clone(),
             crate::config::managed_data_dir()?.join("rules"),
         );
         let control = control::ControlService::new(
@@ -67,6 +71,7 @@ impl App {
             plugins,
             clients.clone(),
             config.app_version.clone(),
+            license,
         )?;
         let harness = control.cursor_harness().clone();
         let mut router = api::router(registry.clone(), clients)?;

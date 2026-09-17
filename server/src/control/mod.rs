@@ -2,6 +2,7 @@
 mod ads;
 mod calls;
 mod harness;
+mod license;
 mod models;
 mod overview;
 mod plugins;
@@ -232,6 +233,11 @@ pub fn api_router(service: ControlService) -> Router {
             "/__byok-api__/api/harness/cursor/enabled",
             put(harness::set_enabled),
         )
+        .route("/__byok-api__/api/license", get(license::status))
+        .route("/__byok-api__/api/license/activate", post(license::activate))
+        .route("/__byok-api__/api/license/sync", post(license::sync))
+        .route("/__byok-api__/api/license/logout", post(license::logout))
+        .route("/__byok-api__/api/license/unbind", post(license::unbind))
         .with_state(service)
         .layer(desktop_cors())
 }

@@ -380,13 +380,12 @@ export function LegacyHomePage() {
       {dialog === "announcement" && <button type="button" className={styles.helpButton} onClick={() => showContactMessage(t("帮助文档请通过售后入口获取"))}>{t("帮助文档")}</button>}
     </Modal>
 
-    <Modal open={!agreementAccepted} title={t("用户协议和隐私政策")} role="alertdialog" compact closeLabel={t("拒绝")} submitLabel={t("同意")} submitDisabled={!agreementChecked} initialFocus="submit" onClose={rejectAgreement} onSubmit={acceptAgreement}>
+    <Modal open={!agreementAccepted} title={t("用户协议和隐私政策")} role="alertdialog" compact fullHeight closeLabel={t("拒绝")} submitLabel={t("同意")} submitDisabled={!agreementChecked} initialFocus="submit" onClose={rejectAgreement} onSubmit={acceptAgreement} footerContent={<label className={styles.agreementCheck}><input type="checkbox" checked={agreementChecked} onChange={(event) => setAgreementChecked(event.target.checked)} /><span>{t("我已阅读并同意《用户协议》和《隐私政策》")}</span></label>}>
       <div className={styles.legalTabs}><button type="button" data-active={legalKey === "agreement" || undefined} onClick={() => setLegalKey("agreement")}>{t("用户协议")}</button><button type="button" data-active={legalKey === "privacy" || undefined} onClick={() => setLegalKey("privacy")}>{t("隐私政策")}</button></div>
       <article className={styles.legalText}><p>{document.intro}</p>{document.sections.map((section) => <section key={section.title}><strong>{section.title}</strong>{section.paragraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}{section.items && <ul>{section.items.map((item) => <li key={item}>{item}</li>)}</ul>}</section>)}</article>
-      <label className={styles.agreementCheck}><input type="checkbox" checked={agreementChecked} onChange={(event) => setAgreementChecked(event.target.checked)} /><span>{t("我已阅读并同意《用户协议》和《隐私政策》")}</span></label>
     </Modal>
 
-    <Modal open={dialog === "legal"} title={t("用户协议和隐私政策")} compact onClose={() => setDialog(null)}>
+    <Modal open={dialog === "legal"} title={t("用户协议和隐私政策")} compact fullHeight onClose={() => setDialog(null)}>
       <div className={styles.legalTabs}><button type="button" data-active={legalKey === "agreement" || undefined} onClick={() => setLegalKey("agreement")}>{t("用户协议")}</button><button type="button" data-active={legalKey === "privacy" || undefined} onClick={() => setLegalKey("privacy")}>{t("隐私政策")}</button></div>
       <article className={styles.legalText}><p>{document.intro}</p>{document.sections.map((section) => <section key={section.title}><strong>{section.title}</strong>{section.paragraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}{section.items && <ul>{section.items.map((item) => <li key={item}>{item}</li>)}</ul>}</section>)}</article>
     </Modal>

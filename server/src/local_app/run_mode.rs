@@ -78,7 +78,12 @@ pub async fn detect() -> CursorRunModeStatus {
                 status.sandbox_auto_run_setting_known = true;
                 status.sandbox_auto_run_setting_enabled = enabled;
                 status.run_everything = !enabled;
-                status.run_mode = if enabled { "protected" } else { "run_everything" }.into();
+                status.run_mode = if enabled {
+                    "protected"
+                } else {
+                    "run_everything"
+                }
+                .into();
             }
             Ok(None) => match read_legacy_run_everything_setting(&path).await {
                 Ok(Some(enabled)) => {
@@ -86,7 +91,12 @@ pub async fn detect() -> CursorRunModeStatus {
                     status.detected = true;
                     status.source = RUN_EVERYTHING_KEY.into();
                     status.run_everything = enabled;
-                    status.run_mode = if enabled { "run_everything" } else { "protected" }.into();
+                    status.run_mode = if enabled {
+                        "run_everything"
+                    } else {
+                        "protected"
+                    }
+                    .into();
                 }
                 Ok(None) => {}
                 Err(error) => status.error = error,
@@ -104,7 +114,12 @@ pub async fn detect() -> CursorRunModeStatus {
             status.user_configured_policy_type = logs.policy_type.clone();
             status.run_everything = logs.policy_type.eq_ignore_ascii_case("insecure_none")
                 || logs.approval_mode.eq_ignore_ascii_case("unrestricted");
-            status.run_mode = if status.run_everything { "run_everything" } else { "protected" }.into();
+            status.run_mode = if status.run_everything {
+                "run_everything"
+            } else {
+                "protected"
+            }
+            .into();
         }
         if !logs.latest_path.is_empty() {
             status.latest_log_path = logs.latest_path;
@@ -131,7 +146,9 @@ pub async fn detect() -> CursorRunModeStatus {
 fn cursor_state_db_path() -> Option<PathBuf> {
     let home = dirs::home_dir()?;
     match std::env::consts::OS {
-        "macos" => Some(home.join("Library/Application Support/Cursor/User/globalStorage/state.vscdb")),
+        "macos" => {
+            Some(home.join("Library/Application Support/Cursor/User/globalStorage/state.vscdb"))
+        }
         "windows" => Some(
             std::env::var_os("APPDATA")
                 .map(PathBuf::from)
@@ -188,7 +205,12 @@ async fn read_state_value(path: &Path, key: &str) -> Result<Option<Vec<u8>>, Str
 }
 
 fn parse_bool_value(raw: &[u8]) -> Option<bool> {
-    match std::str::from_utf8(raw).ok()?.trim().to_ascii_lowercase().as_str() {
+    match std::str::from_utf8(raw)
+        .ok()?
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "true" | "1" => Some(true),
         "false" | "0" => Some(false),
         value => serde_json::from_str(value).ok(),
@@ -233,15 +255,22 @@ fn cursor_logs_root() -> Option<PathBuf> {
 }
 
 fn collect_log_files(root: &Path, files: &mut Vec<(PathBuf, SystemTime)>) {
-    let Ok(entries) = fs::read_dir(root) else { return };
+    let Ok(entries) = fs::read_dir(root) else {
+        return;
+    };
     for entry in entries.flatten() {
         let path = entry.path();
-        let Ok(metadata) = entry.metadata() else { continue };
+        let Ok(metadata) = entry.metadata() else {
+            continue;
+        };
         if metadata.is_dir() {
             collect_log_files(&path, files);
             continue;
         }
-        let name = path.file_name().and_then(|value| value.to_str()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default();
         let wanted = name.to_ascii_lowercase().ends_with(".log")
             && (name.contains("Cursor Agent Exec")
                 || name.contains("Cursor Structured Logs")
@@ -298,7 +327,9 @@ fn append_source(current: &str, source: &str) -> String {
 }
 
 fn system_time_rfc3339(value: SystemTime) -> String {
-    let duration = value.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+    let duration = value
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default();
     chrono::DateTime::<chrono::Utc>::from_timestamp(
         duration.as_secs() as i64,
         duration.subsec_nanos(),
@@ -322,7 +353,10 @@ mod tests {
     #[test]
     fn extracts_fields_from_structured_log_lines() {
         assert_eq!(
-            json_string_field(r#"prefix "approvalMode": "unrestricted" suffix"#, "approvalMode"),
+            json_string_field(
+                r#"prefix "approvalMode": "unrestricted" suffix"#,
+                "approvalMode"
+            ),
             Some("unrestricted".into())
         );
         assert_eq!(json_string_field("{}", "approvalMode"), None);

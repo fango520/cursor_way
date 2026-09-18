@@ -1,6 +1,7 @@
 //! Exposes the local control API.
 mod ads;
 mod calls;
+mod config;
 mod harness;
 mod license;
 mod models;
@@ -222,6 +223,14 @@ pub fn api_router(service: ControlService) -> Router {
         .route(
             "/__byok-api__/api/settings/pricing",
             get(settings::get_pricing_settings).put(settings::update_pricing_settings),
+        )
+        .route(
+            "/__byok-api__/api/settings/config/export",
+            post(config::export),
+        )
+        .route(
+            "/__byok-api__/api/settings/config/import",
+            post(config::import),
         )
         .route(
             "/__byok-api__/api/harness/cursor/status",

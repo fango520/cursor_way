@@ -31,9 +31,7 @@ pub struct NetworkDiagnosticItem {
     pub duration_ms: Option<u64>,
 }
 
-pub async fn run(
-    State(service): State<ControlService>,
-) -> Result<Json<NetworkDiagnosticResult>> {
+pub async fn run(State(service): State<ControlService>) -> Result<Json<NetworkDiagnosticResult>> {
     Ok(Json(service.network_diagnostics().await?))
 }
 
@@ -43,7 +41,15 @@ impl ControlService {
         items.push(check_dns().await);
         items.push(check_local_proxy(self.cursor_harness().status().await?));
         items.push(check_outbound_proxy(self.proxy_settings().await?));
-        items.push(check_http(self, "cursor.vei1.com", "licenseService", "授权服务连通性检测").await);
+        items.push(
+            check_http(
+                self,
+                "cursor.vei1.com",
+                "licenseService",
+                "授权服务连通性检测",
+            )
+            .await,
+        );
         items.push(check_http(self, "api.xai.vin", "modelService", "模型服务连通性检测").await);
 
         let errors = items.iter().filter(|item| item.status == "error").count();
@@ -76,9 +82,14 @@ async fn check_dns() -> NetworkDiagnosticItem {
     let mut success = 0;
     let mut failed = Vec::new();
     for (host, label) in [("cursor.vei1.com", "授权服务"), ("api.xai.vin", "模型服务")] {
-        match tokio::time::timeout(std::time::Duration::from_secs(5), lookup_host((host, 443))).await {
+        match tokio::time::timeout(std::time::Duration::from_secs(5), lookup_host((host, 443)))
+            .await
+        {
             Ok(Ok(addresses)) => {
-                if addresses.into_iter().any(|address| matches!(address.ip(), IpAddr::V4(_) | IpAddr::V6(_))) {
+                if addresses
+                    .into_iter()
+                    .any(|address| matches!(address.ip(), IpAddr::V4(_) | IpAddr::V6(_)))
+                {
                     success += 1;
                 } else {
                     failed.push(label);
@@ -88,17 +99,45 @@ async fn check_dns() -> NetworkDiagnosticItem {
         }
     }
     let (status, detail, suggestion) = match success {
-        2 => ("success", "授权服务和模型服务地址解析正常".into(), String::new()),
-        1 => ("warning", format!("部分服务地址解析成功；失败项：{}", failed.join("、")), "若后续连通性也失败，请优先检查 DNS、运营商网络或安全软件拦截。".into()),
-        _ => ("error", "授权服务和模型服务地址均无法解析".into(), "请检查本机网络、DNS 设置、防火墙，或切换网络后重新检测。".into()),
+        2 => (
+            "success",
+            "授权服务和模型服务地址解析正常".into(),
+            String::new(),
+        ),
+        1 => (
+            "warning",
+            format!("部分服务地址解析成功；失败项：{}", failed.join("、")),
+            "若后续连通性也失败，请优先检查 DNS、运营商网络或安全软件拦截。".into(),
+        ),
+        _ => (
+            "error",
+            "授权服务和模型服务地址均无法解析".into(),
+            "请检查本机网络、DNS 设置、防火墙，或切换网络后重新检测。".into(),
+        ),
     };
-    NetworkDiagnosticItem { key: "dns".into(), title: "DNS 连通性检测".into(), status: status.into(), detail, suggestion, duration_ms: Some(started.elapsed().as_millis() as u64) }
+    NetworkDiagnosticItem {
+        key: "dns".into(),
+        title: "DNS 连通性检测".into(),
+        status: status.into(),
+        detail,
+        suggestion,
+        duration_ms: Some(started.elapsed().as_millis() as u64),
+    }
 }
 
 fn check_local_proxy(status: CursorHarnessStatus) -> NetworkDiagnosticItem {
-    let ok = matches!(&status.integration, crate::local_app::IntegrationState::Enabled) && status.settings_applied;
+    let ok = matches!(
+        &status.integration,
+        crate::local_app::IntegrationState::Enabled
+    ) && status.settings_applied;
     let detail = match (&status.integration, status.settings_applied) {
-        (crate::local_app::IntegrationState::Enabled, true) => format!("本地代理已启动{}", status.proxy_url.map(|url| format!("：{url}")).unwrap_or_default()),
+        (crate::local_app::IntegrationState::Enabled, true) => format!(
+            "本地代理已启动{}",
+            status
+                .proxy_url
+                .map(|url| format!("：{url}"))
+                .unwrap_or_default()
+        ),
         _ => "内置后端或本地代理未完整启动".into(),
     };
     NetworkDiagnosticItem {
@@ -106,7 +145,11 @@ fn check_local_proxy(status: CursorHarnessStatus) -> NetworkDiagnosticItem {
         title: "本地代理状态检测".into(),
         status: if ok { "success" } else { "warning" }.into(),
         detail,
-        suggestion: if ok { String::new() } else { "如需让 Cursor 走本插件，请先开启 Cursor 接管。".into() },
+        suggestion: if ok {
+            String::new()
+        } else {
+            "如需让 Cursor 走本插件，请先开启 Cursor 接管。".into()
+        },
         duration_ms: None,
     }
 }
@@ -117,37 +160,60 @@ fn check_outbound_proxy(settings: crate::store::ProxySettings) -> NetworkDiagnos
         key: "outboundProxy".into(),
         title: "出站代理状态".into(),
         status: if custom { "success" } else { "info" }.into(),
-        detail: if custom { format!("自定义代理已启用：{}", settings.address) } else { "未配置自定义代理，当前按系统默认网络访问".into() },
-        suggestion: if custom { String::new() } else { "直连失败时，可在设置中配置可用的 HTTP/HTTPS 代理后重试。".into() },
+        detail: if custom {
+            format!("自定义代理已启用：{}", settings.address)
+        } else {
+            "未配置自定义代理，当前按系统默认网络访问".into()
+        },
+        suggestion: if custom {
+            String::new()
+        } else {
+            "直连失败时，可在设置中配置可用的 HTTP/HTTPS 代理后重试。".into()
+        },
         duration_ms: None,
     }
 }
 
-async fn check_http(service: &ControlService, host: &str, key: &str, title: &str) -> NetworkDiagnosticItem {
+async fn check_http(
+    service: &ControlService,
+    host: &str,
+    key: &str,
+    title: &str,
+) -> NetworkDiagnosticItem {
     let started = Instant::now();
     let result = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         let client = service.network_client().await?;
         Ok::<_, crate::Error>(client.head(format!("https://{host}/")).send().await?)
-    }).await;
+    })
+    .await;
     match result {
         Ok(Ok(response)) => {
             let code = response.status().as_u16();
             NetworkDiagnosticItem {
-                key: key.into(), title: title.into(),
+                key: key.into(),
+                title: title.into(),
                 status: if code >= 500 { "warning" } else { "success" }.into(),
                 detail: format!("{host}已响应：HTTP {code}"),
-                suggestion: if code >= 500 { "远端服务已可达，但当前返回服务端错误，请稍后重试。".into() } else { String::new() },
+                suggestion: if code >= 500 {
+                    "远端服务已可达，但当前返回服务端错误，请稍后重试。".into()
+                } else {
+                    String::new()
+                },
                 duration_ms: Some(started.elapsed().as_millis() as u64),
             }
         }
         Ok(Err(error)) => NetworkDiagnosticItem {
-            key: key.into(), title: title.into(), status: "error".into(),
+            key: key.into(),
+            title: title.into(),
+            status: "error".into(),
             detail: format!("无法连接 {host}：网络、DNS、代理或防火墙可能阻止了请求"),
             suggestion: format!("请检查网络、代理或安全软件后重试；原始错误：{}", error),
             duration_ms: Some(started.elapsed().as_millis() as u64),
         },
         Err(_) => NetworkDiagnosticItem {
-            key: key.into(), title: title.into(), status: "error".into(),
+            key: key.into(),
+            title: title.into(),
+            status: "error".into(),
             detail: format!("无法连接 {host}：请求超时"),
             suggestion: "请检查网络、代理或安全软件后重试。".into(),
             duration_ms: Some(started.elapsed().as_millis() as u64),

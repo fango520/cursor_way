@@ -188,6 +188,11 @@ export interface NetworkDiagnosticResult {
   items: NetworkDiagnosticItem[];
 }
 
+export interface ConfigTransferResult {
+  path: string;
+  models: number;
+}
+
 export interface LicenseStatus {
   status: string;
   activated: boolean;
@@ -554,6 +559,8 @@ export const api = {
   cursorHarness: () => request<CursorHarnessStatus>("/harness/cursor/status"),
   cursorRunMode: () => request<CursorRunModeStatus>("/harness/cursor/run-mode"),
   networkDiagnostics: () => request<NetworkDiagnosticResult>("/network/diagnostics"),
+  exportConfig: (path: string) => request<ConfigTransferResult>("/settings/config/export", { method: "POST", body: JSON.stringify({ path }) }),
+  importConfig: (path: string) => request<ConfigTransferResult>("/settings/config/import", { method: "POST", body: JSON.stringify({ path }) }),
   initializeCursorCa: () => request<CursorHarnessStatus>("/harness/cursor/ca/initialize", { method: "POST" }),
   plugins: () => request<PluginDescriptor[]>("/plugins"),
   pluginOAuthBegin: (pluginId: string, resourceType: string, methodId: string) => request<PluginOAuthBegin>(`/plugins/${encodeURIComponent(pluginId)}/resources/${encodeURIComponent(resourceType)}/add/${encodeURIComponent(methodId)}/begin`, { method: "POST" }),
@@ -573,6 +580,16 @@ export const api = {
     if (!packagedDesktop) throw new Error(t("请在桌面应用中打开终端安装 CA"));
     const { invoke } = await import("@tauri-apps/api/core");
     await invoke("open_terminal_with_command", { command });
+  },
+  pickConfigFileOpen: async () => {
+    if (!packagedDesktop) throw new Error(t("请在桌面应用中选择配置文件"));
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<string | null>("pick_config_file_open");
+  },
+  pickConfigFileSave: async () => {
+    if (!packagedDesktop) throw new Error(t("请在桌面应用中选择配置保存位置"));
+    const { invoke } = await import("@tauri-apps/api/core");
+    return invoke<string | null>("pick_config_file_save");
   },
   copyCursorText: async (text: string) => {
     if (!packagedDesktop) throw new Error(t("请在桌面应用中复制到系统剪贴板"));

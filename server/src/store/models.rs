@@ -20,6 +20,42 @@ const MODEL_COLUMNS: &str = r#"
 "#;
 
 impl Store {
+    pub async fn replace_models(&self, inputs: &[ModelConfigInput]) -> Result<usize> {
+        if inputs.is_empty() {
+            return Err(Error::Config("at least one model is required".into()));
+        }
+        let mut normalized = Vec::with_capacity(inputs.len());
+        let mut hashes = HashSet::with_capacity(inputs.len());
+        for input in inputs {
+            let input = normalize_model_input(input)?;
+            let hash = model_hash(&input)?;
+            if !hashes.insert(hash.clone()) {
+                return Err(Error::Config("model configurations must be unique".into()));
+            }
+            normalized.push((hash, input));
+        }
+        let now = now_ms();
+        let _write = self.writes.lock().await;
+        let mut transaction = self.pool.begin().await?;
+        let placeholders = vec!["?"; normalized.len()].join(", ");
+        let query = format!(
+            "UPDATE llm_calls SET model_hash = NULL WHERE model_hash IS NOT NULL AND model_hash NOT IN ({placeholders})"
+        );
+        let mut query = sqlx::query(&query);
+        for (hash, _) in &normalized {
+            query = query.bind(hash);
+        }
+        query.execute(&mut *transaction).await?;
+        sqlx::query("DELETE FROM model_configs")
+            .execute(&mut *transaction)
+            .await?;
+        for (hash, input) in &normalized {
+            insert_model(&mut transaction, hash, input, now).await?;
+        }
+        transaction.commit().await?;
+        Ok(normalized.len())
+    }
+
     pub async fn models(&self) -> Result<Vec<ModelConfig>> {
         let query =
             format!("SELECT {MODEL_COLUMNS} FROM model_configs ORDER BY sort_order, display_name");

@@ -4,6 +4,8 @@ import { PageContent } from "../../shell/layout/PageContent";
 import { LegacyModelImport } from "../models/LegacyModelImport";
 import { LicenseSettingsCard } from "./LicenseSettingsCard";
 import { DiagnosticsSettingsCard } from "./DiagnosticsSettingsCard";
+import { ConfigTransferCard } from "./ConfigTransferCard";
+import { LegalSupportCard } from "./LegalSupportCard";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
 import { CommitSettingsCard } from "./CommitSettingsCard";
 import { PricingSettingsCard } from "./PricingSettingsCard";
@@ -136,6 +138,8 @@ export function SettingsPage() {
     <div className={styles.page}>
       <LicenseSettingsCard />
       <DiagnosticsSettingsCard />
+      <ConfigTransferCard />
+      <LegalSupportCard />
       <TitledCard title={t("调用观测")}>
         <div className={styles.settingRow}>
           <div>

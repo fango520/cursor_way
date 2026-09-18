@@ -1,0 +1,9 @@
+@use "../../styles/typography" as type;
+
+.body { padding: 14px 16px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.document { display: grid; gap: 15px; color: var(--vscode-foreground); font-size: type.$font-size-xs; line-height: 1.6; }
+.intro { margin: 0; color: var(--vscode-descriptionForeground); }
+.document section { display: grid; gap: 5px; }
+.document p { margin: 0; }
+.document ul { margin: 0; padding-left: 20px; }

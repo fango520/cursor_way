@@ -403,6 +403,10 @@ impl ControlService {
         self.store.create_models(models).await
     }
 
+    pub async fn replace_models(&self, models: &[ModelConfigInput]) -> Result<usize> {
+        self.store.replace_models(models).await
+    }
+
     pub async fn reorder_models(&self, model_hashes: &[String]) -> Result<Vec<ModelConfig>> {
         self.store.reorder_models(model_hashes).await
     }

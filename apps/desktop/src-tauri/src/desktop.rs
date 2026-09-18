@@ -82,6 +82,23 @@ fn open_terminal_with_command(command: String) -> tauri::Result<()> {
     }
 }
 
+#[tauri::command]
+fn pick_config_file_open() -> Option<String> {
+    rfd::FileDialog::new()
+        .add_filter("Cursor BYOK configuration", &["yaml", "yml"])
+        .pick_file()
+        .map(|path| path.display().to_string())
+}
+
+#[tauri::command]
+fn pick_config_file_save() -> Option<String> {
+    rfd::FileDialog::new()
+        .add_filter("Cursor BYOK configuration", &["yaml", "yml"])
+        .set_file_name("cursor-byok-config.yaml")
+        .save_file()
+        .map(|path| path.display().to_string())
+}
+
 #[derive(serde::Deserialize)]
 struct OpenExternalUrlRequest {
     url: String,
@@ -195,6 +212,8 @@ pub fn run() -> ExitCode {
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             open_terminal_with_command,
+            pick_config_file_open,
+            pick_config_file_save,
             crate::update::check_portable_update,
             crate::update::install_portable_update,
         ])

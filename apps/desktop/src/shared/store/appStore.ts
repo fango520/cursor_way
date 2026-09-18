@@ -199,9 +199,14 @@ export const appStore = {
   },
   async setCursorEnabled(enabled: boolean) {
     update({ cursorBusy: true, error: null });
-    try { update({ cursorHarness: await api.setCursorEnabled(enabled) }); }
-    catch (cause) { update({ error: cause instanceof Error ? cause.message : String(cause) }); }
-    finally { update({ cursorBusy: false }); }
+    try {
+      const cursorHarness = await api.setCursorEnabled(enabled);
+      update({ cursorHarness });
+      return cursorHarness;
+    } catch (cause) {
+      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      return null;
+    } finally { update({ cursorBusy: false }); }
   },
   async createModels(models: ModelInput[]) {
     update({ cursorBusy: true, error: null });

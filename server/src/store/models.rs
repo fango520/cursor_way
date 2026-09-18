@@ -20,6 +20,19 @@ const MODEL_COLUMNS: &str = r#"
 "#;
 
 impl Store {
+    pub async fn clear_models(&self) -> Result<()> {
+        let _write = self.writes.lock().await;
+        let mut transaction = self.pool.begin().await?;
+        sqlx::query("UPDATE llm_calls SET model_hash = NULL WHERE model_hash IS NOT NULL")
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query("DELETE FROM model_configs")
+            .execute(&mut *transaction)
+            .await?;
+        transaction.commit().await?;
+        Ok(())
+    }
+
     pub async fn replace_models(&self, inputs: &[ModelConfigInput]) -> Result<usize> {
         if inputs.is_empty() {
             return Err(Error::Config("at least one model is required".into()));
@@ -433,5 +446,59 @@ mod tests {
             .unwrap();
         assert_eq!(cleared.model_hash, created.model_hash);
         assert_eq!(cleared.group_name, None);
+    }
+
+    #[tokio::test]
+    async fn clear_models_keeps_call_history_without_stale_model_links() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::connect(&format!(
+            "sqlite://{}",
+            directory.path().join("test.db").display()
+        ))
+        .await
+        .unwrap();
+        let created = store.create_model(&model_input(None)).await.unwrap();
+
+        sqlx::query(
+            r#"INSERT INTO llm_calls(
+                call_id, run_id, conversation_id, provider_call_index, model_hash, provider_type,
+                provider_url, request_type, request_url, model_id, display_name, status,
+                created_at_ms, message_count, tool_count, response_bytes, stream_event_count,
+                detailed, fast
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+        )
+        .bind("clear-model-test")
+        .bind("run")
+        .bind("conversation")
+        .bind(0_i64)
+        .bind(&created.model_hash)
+        .bind("openai-chat")
+        .bind("https://example.com")
+        .bind("chat")
+        .bind("https://example.com/v1/chat/completions")
+        .bind("test-model")
+        .bind("Test Model")
+        .bind("success")
+        .bind(1_i64)
+        .bind(0_i64)
+        .bind(0_i64)
+        .bind(0_i64)
+        .bind(0_i64)
+        .bind(false)
+        .bind(false)
+        .execute(&store.pool)
+        .await
+        .unwrap();
+
+        store.clear_models().await.unwrap();
+
+        assert!(store.models().await.unwrap().is_empty());
+        let model_hash: Option<String> =
+            sqlx::query_scalar("SELECT model_hash FROM llm_calls WHERE call_id = ?")
+                .bind("clear-model-test")
+                .fetch_one(&store.pool)
+                .await
+                .unwrap();
+        assert_eq!(model_hash, None);
     }
 }

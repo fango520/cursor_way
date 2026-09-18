@@ -9,9 +9,10 @@ import styles from "./AppHeader.module.scss";
 type AppHeaderProps = {
   platform: DesktopPlatform;
   nativeDesktop: boolean;
+  compactHome: boolean;
 };
 
-export function AppHeader({ platform, nativeDesktop }: AppHeaderProps) {
+export function AppHeader({ platform, nativeDesktop, compactHome }: AppHeaderProps) {
   const showMacTrafficLights = !nativeDesktop && platform === "macos";
   const showNativeUi = nativeDesktop && platform !== "macos";
   const [version, setVersion] = useState("…");
@@ -31,9 +32,9 @@ export function AppHeader({ platform, nativeDesktop }: AppHeaderProps) {
       {showNativeUi && <>
         <div className={styles.identity} aria-label="Cursor Way">
           <img src={appIcon} alt="" />
-          <span>{t("Cursor Way 助手 v{version}", { version })}</span>
+          <span>Cursor Way v{version}</span>
         </div>
-        <WindowControls />
+        <WindowControls allowMaximize={!compactHome} />
       </>}
     </div>
   </header>;

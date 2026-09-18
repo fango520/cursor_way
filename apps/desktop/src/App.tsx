@@ -6,7 +6,8 @@ import { useMessage } from "./shared/ui/message";
 import { AppFrame } from "./shell/AppFrame";
 import { AppLayout } from "./shell/AppLayout";
 import { CursorSettingsPage } from "./features/models/CursorSettingsPage";
-import { HomePage } from "./features/home/HomePage";
+import { LegacyHomePage } from "./features/home/LegacyHomePage";
+import { CallsPage } from "./features/calls/CallsPage";
 import { PluginManagementPage } from "./features/plugins/PluginManagementPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { useAppStore } from "./shared/store/appStore";
@@ -20,9 +21,10 @@ export function App() {
       <HashRouter>
         <Routes>
           <Route element={<AppFrame />}>
+            <Route index element={<LegacyHomePage />} />
             <Route element={<AppLayout />}>
-              <Route index element={<HomePage />} />
               <Route path="harness/cursor" element={<CursorSettingsPage />} />
+              <Route path="calls" element={<CallsPage />} />
               <Route path="plugins" element={<PluginManagementPage />} />
               <Route path="settings" element={<SettingsPage />} />
             </Route>

@@ -142,13 +142,16 @@ fn create_main_window(
         .expect("local frontend URL");
     let builder = WebviewWindowBuilder::new(app, MAIN_WINDOW_LABEL, WebviewUrl::External(url))
         .title("Cursor Way")
-        .inner_size(820.0, 558.0)
-        .min_inner_size(820.0, 558.0)
+        // Tauri's inner size excludes the Windows frame; these values produce
+        // the same 322 x 668 outer workbench as the legacy Go window.
+        .inner_size(306.0, 659.0)
+        .min_inner_size(306.0, 659.0)
         .center()
         .background_color(Color(20, 20, 20, 255))
         .decorations(cfg!(target_os = "macos"))
         .shadow(true)
         .resizable(true)
+        .maximizable(false)
         .visible(false);
 
     #[cfg(target_os = "macos")]

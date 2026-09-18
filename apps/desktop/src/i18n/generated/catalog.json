@@ -72,8 +72,8 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/LegalSupportCard.tsx",
-          "line": 55,
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 201,
           "column": 95
         }
       ]
@@ -109,6 +109,18 @@
         }
       ]
     },
+    "03344f96015d322d": {
+      "source": "查看使用详情",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 357,
+          "column": 333
+        }
+      ]
+    },
     "03ff62ab4b818492": {
       "source": "缓存写入：{tokens} × ${price}/1M = {cost}",
       "kind": "template",
@@ -122,6 +134,32 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 127,
           "column": 5
+        }
+      ]
+    },
+    "04022cf2eff55eac": {
+      "source": "剩余 {amount}",
+      "kind": "template",
+      "placeholders": [
+        "amount"
+      ],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 357,
+          "column": 200
+        }
+      ]
+    },
+    "0511a57fbfd2554f": {
+      "source": "相关数据可能保存在本地配置、应用存储和服务端记录中，保留期限以业务需要和法律要求为准。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 148,
+          "column": 46
         }
       ]
     },
@@ -157,7 +195,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 164,
+          "line": 160,
           "column": 82
         },
         {
@@ -215,18 +253,6 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 314,
           "column": 21
-        }
-      ]
-    },
-    "069c0ecbf8983f6f": {
-      "source": "公告",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/LegalSupportCard.tsx",
-          "line": 60,
-          "column": 48
         }
       ]
     },
@@ -326,6 +352,18 @@
         }
       ]
     },
+    "09f69f3cb6be2bfd": {
+      "source": "我们重视您的隐私，并会在必要范围内收集和使用信息。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 144,
+          "column": 14
+        }
+      ]
+    },
     "0b96da34f6fbdd3b": {
       "source": "缓存读取：{tokens} × ${price}/1M = {cost}",
       "kind": "template",
@@ -356,6 +394,30 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 328,
           "column": 72
+        }
+      ]
+    },
+    "0be1d18f4362f65e": {
+      "source": "设备已解绑，请重新激活",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 272,
+          "column": 58
+        }
+      ]
+    },
+    "0beabb619830b39b": {
+      "source": "服务状态更新失败",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 281,
+          "column": 47
         }
       ]
     },
@@ -410,7 +472,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 93,
+          "line": 91,
           "column": 38
         }
       ]
@@ -432,18 +494,6 @@
         }
       ]
     },
-    "0dfc052338b60b92": {
-      "source": "暂未配置帮助文档地址",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/LegalSupportCard.tsx",
-          "line": 80,
-          "column": 69
-        }
-      ]
-    },
     "0e41f8e3d59ec47b": {
       "source": "存储管理",
       "kind": "text",
@@ -451,7 +501,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 258,
+          "line": 254,
           "column": 26
         }
       ]
@@ -505,6 +555,18 @@
         }
       ]
     },
+    "0ed0949ba37eabe6": {
+      "source": "如您需要访问、更正或删除个人信息，可通过软件内售后入口联系我们。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 149,
+          "column": 45
+        }
+      ]
+    },
     "100fad4a0b3ab781": {
       "source": "近24小时",
       "kind": "text",
@@ -514,6 +576,18 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 42,
           "column": 42
+        }
+      ]
+    },
+    "10545d63515ecc79": {
+      "source": "您应自行判断并承担使用软件及其输出结果的业务风险。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 160,
+          "column": 77
         }
       ]
     },
@@ -558,6 +632,18 @@
         }
       ]
     },
+    "124df4ae51c08fc5": {
+      "source": "购买卡密请通过售后入口联系",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 372,
+          "column": 232
+        }
+      ]
+    },
     "12ae77e6202d063e": {
       "source": "自定义 Headers",
       "kind": "text",
@@ -587,6 +673,18 @@
         }
       ]
     },
+    "136de7a8c46fc803": {
+      "source": "拒绝",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 383,
+          "column": 100
+        }
+      ]
+    },
     "13a9ac7a68c5fd96": {
       "source": "CA 仅保存在本机，用于安全解析 Cursor 的 HTTPS 请求。",
       "kind": "text",
@@ -611,15 +709,27 @@
         }
       ]
     },
-    "14e36ea781fed483": {
-      "source": "激活中…",
+    "14c7742bf103c07b": {
+      "source": "用于安全风控、异常检测和保障服务稳定。",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 47,
-          "column": 140
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 147,
+          "column": 105
+        }
+      ]
+    },
+    "15312ee48d53b76f": {
+      "source": "设备标识、运行环境、错误日志、崩溃信息和请求失败信息。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 146,
+          "column": 76
         }
       ]
     },
@@ -637,6 +747,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 93,
           "column": 124
+        }
+      ]
+    },
+    "15c5c6a859cd56b8": {
+      "source": "您不得利用本软件从事违法违规或侵害他人权益的行为。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 158,
+          "column": 109
         }
       ]
     },
@@ -705,15 +827,27 @@
         }
       ]
     },
+    "18b7312022cd1840": {
+      "source": "启动服务",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 368,
+          "column": 162
+        }
+      ]
+    },
     "19342fb6b54c4ee5": {
       "source": "已退出授权",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 31,
-          "column": 47
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 262,
+          "column": 53
         }
       ]
     },
@@ -819,18 +953,6 @@
         }
       ]
     },
-    "1b1ac2ffa1c2d049": {
-      "source": "激活码只会发送到授权服务器，不会保存到界面或日志。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 44,
-          "column": 43
-        }
-      ]
-    },
     "1b5932b8946d2d68": {
       "source": "删除模型",
       "kind": "text",
@@ -850,7 +972,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 262,
+          "line": 258,
           "column": 60
         }
       ]
@@ -876,17 +998,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 63,
+          "line": 61,
           "column": 42
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 169,
+          "line": 165,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 196,
+          "line": 192,
           "column": 58
         }
       ]
@@ -927,6 +1049,18 @@
         }
       ]
     },
+    "1f0eb99b7ed094be": {
+      "source": "运行中",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 338,
+          "column": 104
+        }
+      ]
+    },
     "1f9b46e61efcccb5": {
       "source": "筛选项：{label}，{summary}",
       "kind": "template",
@@ -964,6 +1098,18 @@
         }
       ]
     },
+    "203c88237400328b": {
+      "source": "当前用量",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 344,
+          "column": 91
+        }
+      ]
+    },
     "20e14248fd4fb981": {
       "source": "{label} 必须是大于 0 的整数",
       "kind": "template",
@@ -985,7 +1131,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 235,
+          "line": 231,
           "column": 43
         }
       ]
@@ -1014,6 +1160,18 @@
         }
       ]
     },
+    "21fbee1cbd21be76": {
+      "source": "软件按现有状态提供，不对持续可用、无错误、无中断作出绝对保证。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 160,
+          "column": 39
+        }
+      ]
+    },
     "22c6b4eb4caee6ae": {
       "source": "代理设置已保存",
       "kind": "text",
@@ -1021,7 +1179,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 118,
+          "line": 116,
           "column": 15
         }
       ]
@@ -1045,7 +1203,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 285,
+          "line": 281,
           "column": 24
         }
       ]
@@ -1090,15 +1248,42 @@
         }
       ]
     },
+    "25343ae693fcc616": {
+      "source": "清除所有记忆",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 329,
+          "column": 201
+        }
+      ]
+    },
+    "265f581afd85e1ce": {
+      "source": "{groups} 个分组 · {count} 个模型已加载",
+      "kind": "template",
+      "placeholders": [
+        "groups",
+        "count"
+      ],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 364,
+          "column": 162
+        }
+      ]
+    },
     "2854598f453b701e": {
       "source": "激活码",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 44,
-          "column": 27
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 336,
+          "column": 16
         }
       ]
     },
@@ -1187,6 +1372,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 398,
+          "column": 81
+        },
+        {
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 125,
           "column": 105
@@ -1238,12 +1428,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 160,
+          "line": 156,
           "column": 81
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 277,
+          "line": 273,
           "column": 22
         },
         {
@@ -1401,14 +1591,14 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 135,
+          "column": 44
+        },
+        {
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 474,
           "column": 28
-        },
-        {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 12,
-          "column": 43
         }
       ]
     },
@@ -1470,6 +1660,18 @@
         }
       ]
     },
+    "32bce32a77b617b2": {
+      "source": "帮助文档请通过售后入口获取",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 380,
+          "column": 123
+        }
+      ]
+    },
     "346ff60e6c7c5181": {
       "source": "读取中…",
       "kind": "text",
@@ -1482,8 +1684,20 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 220,
+          "line": 216,
           "column": 27
+        }
+      ]
+    },
+    "3511428aaff25d7a": {
+      "source": "您应保证提交的激活码、设备信息和其他资料真实、合法、有效。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 158,
+          "column": 38
         }
       ]
     },
@@ -1550,8 +1764,20 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 287,
+          "line": 283,
           "column": 42
+        }
+      ]
+    },
+    "38712a568d113b01": {
+      "source": "额度已用完",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 133,
+          "column": 51
         }
       ]
     },
@@ -1639,7 +1865,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 269,
+          "line": 265,
           "column": 14
         }
       ]
@@ -1668,7 +1894,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 220,
+          "line": 216,
           "column": 39
         }
       ]
@@ -1702,6 +1928,18 @@
         }
       ]
     },
+    "3ba0a291df80b3bc": {
+      "source": "解绑",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 336,
+          "column": 346
+        }
+      ]
+    },
     "3c94b4c75940c178": {
       "source": "输入 Token",
       "kind": "text",
@@ -1728,6 +1966,18 @@
         }
       ]
     },
+    "3cffa9757b693b52": {
+      "source": "未开启",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 361,
+          "column": 223
+        }
+      ]
+    },
     "3d13868593ae4eeb": {
       "source": "界面语言",
       "kind": "text",
@@ -1735,12 +1985,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 227,
+          "line": 223,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 233,
+          "line": 229,
           "column": 26
         }
       ]
@@ -1809,9 +2059,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/LegalSupportCard.tsx",
-          "line": 79,
-          "column": 108
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 372,
+          "column": 254
         }
       ]
     },
@@ -1822,7 +2072,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 133,
+          "line": 131,
           "column": 66
         }
       ]
@@ -1834,8 +2084,34 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 253,
+          "line": 249,
           "column": 52
+        }
+      ]
+    },
+    "417552a672b0e74e": {
+      "source": "已配置 {count} 个模型",
+      "kind": "template",
+      "placeholders": [
+        "count"
+      ],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 364,
+          "column": 252
+        }
+      ]
+    },
+    "41c19e99dbbf5437": {
+      "source": "除法律法规要求、您主动授权或实现服务所必需外，不会向无关第三方出售您的个人信息。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 148,
+          "column": 96
         }
       ]
     },
@@ -2064,6 +2340,18 @@
         }
       ]
     },
+    "498e1d59b4d787ee": {
+      "source": "退出",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 332,
+          "column": 242
+        }
+      ]
+    },
     "499c729eb09aa2a6": {
       "source": "上下文窗口 Token",
       "kind": "text",
@@ -2137,6 +2425,18 @@
         }
       ]
     },
+    "4a9fe737fa2e2bb2": {
+      "source": "3. 存储与共享",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 148,
+          "column": 18
+        }
+      ]
+    },
     "4aca6a31090fe2b8": {
       "source": "初始化中…",
       "kind": "text",
@@ -2158,6 +2458,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 99,
           "column": 145
+        }
+      ]
+    },
+    "4c1b26ebe49df179": {
+      "source": "查看用户协议、隐私政策和帮助文档",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 312,
+          "column": 38
         }
       ]
     },
@@ -2228,9 +2540,19 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/LegalSupportCard.tsx",
-          "line": 76,
-          "column": 74
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 154,
+          "column": 12
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 384,
+          "column": 157
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 390,
+          "column": 157
         }
       ]
     },
@@ -2260,18 +2582,6 @@
         }
       ]
     },
-    "521e65ffc7d0ff2d": {
-      "source": "已授权",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 11,
-          "column": 32
-        }
-      ]
-    },
     "5228358a6db59fe7": {
       "source": "如：现在、2026-08-23 18:00",
       "kind": "text",
@@ -2281,6 +2591,18 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 122,
           "column": 70
+        }
+      ]
+    },
+    "530824a38051fc06": {
+      "source": "授权、设备绑定、设备解绑和使用次数等数据可能与服务端同步，用于身份识别、风控控制和售后支持。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 159,
+          "column": 44
         }
       ]
     },
@@ -2320,7 +2642,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 158,
+          "line": 154,
           "column": 26
         }
       ]
@@ -2378,6 +2700,18 @@
         }
       ]
     },
+    "559bd61d7ab910c1": {
+      "source": "授权标识已复制",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 291,
+          "column": 15
+        }
+      ]
+    },
     "56432ba297009bdc": {
       "source": "请先初始化 CA",
       "kind": "text",
@@ -2424,6 +2758,18 @@
         }
       ]
     },
+    "56893beff15a0178": {
+      "source": "模型未加载",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 364,
+          "column": 98
+        }
+      ]
+    },
     "576d81bb0631b165": {
       "source": "导入",
       "kind": "text",
@@ -2431,7 +2777,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 213,
+          "line": 209,
           "column": 78
         }
       ]
@@ -2482,6 +2828,18 @@
         }
       ]
     },
+    "59b8d123d082b30c": {
+      "source": "授权状态已同步",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 266,
+          "column": 47
+        }
+      ]
+    },
     "5a284a1a2be8da0e": {
       "source": "从本机旧版配置读取模型；确认前会显示新增和已存在的模型。",
       "kind": "text",
@@ -2489,7 +2847,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 217,
+          "line": 213,
           "column": 21
         }
       ]
@@ -2549,6 +2907,18 @@
         }
       ]
     },
+    "5be574f34575648c": {
+      "source": "本软件用于提供授权、服务连接、使用统计、设备管理和相关辅助功能，实际可用功能以当前版本和服务器配置为准。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 157,
+          "column": 43
+        }
+      ]
+    },
     "5c55a67935af8f45": {
       "source": "全部",
       "kind": "text",
@@ -2573,6 +2943,23 @@
         }
       ]
     },
+    "5e923a7275d166af": {
+      "source": "历史卡密",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 326,
+          "column": 80
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 326,
+          "column": 98
+        }
+      ]
+    },
     "5f8d556a9c47da3c": {
       "source": "已关闭开机启动",
       "kind": "text",
@@ -2582,6 +2969,18 @@
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 59,
           "column": 40
+        }
+      ]
+    },
+    "5fb2d807cb4a55b9": {
+      "source": "3. 授权与设备",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 159,
+          "column": 16
         }
       ]
     },
@@ -2649,6 +3048,18 @@
           "file": "features/settings/PricingSettingsCard.tsx",
           "line": 40,
           "column": 60
+        }
+      ]
+    },
+    "60fba5dcd132fa32": {
+      "source": "4. 风险与免责",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 160,
+          "column": 16
         }
       ]
     },
@@ -2743,6 +3154,23 @@
         }
       ]
     },
+    "6427b63415d322f5": {
+      "source": "今日公告",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 200,
+          "column": 100
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 319,
+          "column": 95
+        }
+      ]
+    },
     "6449a43900b609a4": {
       "source": "{name} 模型管理",
       "kind": "template",
@@ -2777,6 +3205,18 @@
         {
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 151,
+          "column": 18
+        }
+      ]
+    },
+    "652b3c6b377b6c7b": {
+      "source": "1. 可能收集的信息",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 146,
           "column": 18
         }
       ]
@@ -2855,6 +3295,18 @@
         }
       ]
     },
+    "66dcb20e4a769d9d": {
+      "source": "激活成功",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 256,
+          "column": 60
+        }
+      ]
+    },
     "66f7ceff962da68c": {
       "source": "用于首页价值估算的 Token 单价，单位：美元 / 百万 Token。",
       "kind": "text",
@@ -2864,6 +3316,18 @@
           "file": "features/settings/PricingSettingsCard.tsx",
           "line": 102,
           "column": 17
+        }
+      ]
+    },
+    "67b4aa0ae5f42a4f": {
+      "source": "网络检测、TAB、导入导出和高级设置",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 311,
+          "column": 38
         }
       ]
     },
@@ -2891,7 +3355,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 93,
+          "line": 91,
           "column": 55
         }
       ]
@@ -2914,9 +3378,41 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 311,
+          "column": 14
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 346,
+          "column": 77
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 346,
+          "column": 95
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 394,
+          "column": 48
+        },
+        {
           "file": "shell/AppLayout.tsx",
           "line": 36,
           "column": 47
+        }
+      ]
+    },
+    "698ae0907a5bdb75": {
+      "source": "缓存命中",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 351,
+          "column": 26
         }
       ]
     },
@@ -2966,6 +3462,18 @@
         }
       ]
     },
+    "6ac7fef717718303": {
+      "source": "用于身份校验、授权激活、设备管理、服务连接和功能交付。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 147,
+          "column": 40
+        }
+      ]
+    },
     "6ae80538c2b2572d": {
       "source": "最小化窗口",
       "kind": "text",
@@ -3011,9 +3519,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/LegalSupportCard.tsx",
-          "line": 54,
-          "column": 73
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 199,
+          "column": 75
         }
       ]
     },
@@ -3038,6 +3546,18 @@
           "file": "features/settings/DiagnosticsSettingsCard.tsx",
           "line": 51,
           "column": 45
+        }
+      ]
+    },
+    "6f192d3eabee4cd9": {
+      "source": "软件授权",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 318,
+          "column": 92
         }
       ]
     },
@@ -3074,12 +3594,12 @@
       "refs": [
         {
           "file": "shared/store/appStore.ts",
-          "line": 243,
+          "line": 248,
           "column": 23
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 250,
+          "line": 255,
           "column": 25
         }
       ]
@@ -3091,7 +3611,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 148,
+          "line": 144,
           "column": 16
         }
       ]
@@ -3120,18 +3640,6 @@
         }
       ]
     },
-    "77ba498e904e7ff6": {
-      "source": "暂未配置购买地址",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/LegalSupportCard.tsx",
-          "line": 79,
-          "column": 91
-        }
-      ]
-    },
     "77c9e582e85583af": {
       "source": "测试失败",
       "kind": "text",
@@ -3151,7 +3659,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 245,
+          "line": 241,
           "column": 26
         }
       ]
@@ -3192,6 +3700,18 @@
         }
       ]
     },
+    "7a582ba5ff835ce3": {
+      "source": "输入需要解绑的激活码，将解除该卡密在当前设备上的绑定。解绑成功后可重新激活。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 399,
+          "column": 48
+        }
+      ]
+    },
     "7ba2d6728fe2531b": {
       "source": "确认清理",
       "kind": "text",
@@ -3199,7 +3719,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 278,
+          "line": 274,
           "column": 23
         }
       ]
@@ -3242,7 +3762,7 @@
       "refs": [
         {
           "file": "App.tsx",
-          "line": 58,
+          "line": 60,
           "column": 21
         }
       ]
@@ -3355,6 +3875,18 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 105,
           "column": 25
+        }
+      ]
+    },
+    "82840d2c29fbc375": {
+      "source": "您不得逆向、破解、篡改、绕过授权校验或干扰软件正常运行。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 158,
+          "column": 74
         }
       ]
     },
@@ -3485,6 +4017,18 @@
         }
       ]
     },
+    "8719404208c28f51": {
+      "source": "4. 联系我们",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 149,
+          "column": 18
+        }
+      ]
+    },
     "878a8ab176429a86": {
       "source": "查看说明",
       "kind": "text",
@@ -3494,6 +4038,18 @@
           "file": "features/home/metrics/HomeMetrics.tsx",
           "line": 54,
           "column": 17
+        }
+      ]
+    },
+    "87cd5855a7e59411": {
+      "source": "请在模型配置中添加模型",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 364,
+          "column": 304
         }
       ]
     },
@@ -3515,9 +4071,9 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/LegalSupportCard.tsx",
-          "line": 80,
-          "column": 88
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 380,
+          "column": 145
         }
       ]
     },
@@ -3530,6 +4086,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 99,
           "column": 115
+        }
+      ]
+    },
+    "8a4ef3e48e4e8a5a": {
+      "source": "已开启",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 361,
+          "column": 212
         }
       ]
     },
@@ -3573,6 +4141,11 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 310,
+          "column": 14
+        },
+        {
           "file": "shell/AppLayout.tsx",
           "line": 32,
           "column": 29
@@ -3586,7 +4159,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 216,
+          "line": 212,
           "column": 22
         }
       ]
@@ -3620,6 +4193,18 @@
         }
       ]
     },
+    "8f3c822f08add583": {
+      "source": "已激活",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 134,
+          "column": 33
+        }
+      ]
+    },
     "8f6f8d979c981ced": {
       "source": "已复制",
       "kind": "text",
@@ -3641,6 +4226,18 @@
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 52,
           "column": 21
+        }
+      ]
+    },
+    "905819e2e3a059a0": {
+      "source": "同意",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 383,
+          "column": 122
         }
       ]
     },
@@ -3694,6 +4291,23 @@
         }
       ]
     },
+    "91fff3ef5813c8e3": {
+      "source": "联系售后",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 215,
+          "column": 98
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 372,
+          "column": 157
+        }
+      ]
+    },
     "92156a483d4ba248": {
       "source": "仅删除请求、响应和追踪附件等详细内容，保留调用汇总、统计指标和配置。",
       "kind": "text",
@@ -3701,20 +4315,20 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 136,
+          "line": 134,
           "column": 7
         }
       ]
     },
-    "926b7fff8a967105": {
-      "source": "解绑设备需要再次输入当前激活码。",
+    "92c0c81b69577c8a": {
+      "source": "模型已加载",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 49,
-          "column": 45
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 364,
+          "column": 85
         }
       ]
     },
@@ -3785,6 +4399,18 @@
         }
       ]
     },
+    "94bc3d40defef3e9": {
+      "source": "未授权",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 137,
+          "column": 10
+        }
+      ]
+    },
     "954ec984cd4f49d1": {
       "source": "正在同步…",
       "kind": "text",
@@ -3831,6 +4457,18 @@
         }
       ]
     },
+    "9746ae777abb6dbf": {
+      "source": "使用率",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 357,
+          "column": 52
+        }
+      ]
+    },
     "9845c165151daee3": {
       "source": "已使用",
       "kind": "text",
@@ -3854,6 +4492,23 @@
           "file": "shared/ui/ModelSelect.tsx",
           "line": 120,
           "column": 44
+        }
+      ]
+    },
+    "989bffd6a37a1176": {
+      "source": "用户协议和隐私政策",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 383,
+          "column": 45
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 389,
+          "column": 45
         }
       ]
     },
@@ -3920,6 +4575,18 @@
         }
       ]
     },
+    "9ca4b75d03266b03": {
+      "source": "到期时间",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 337,
+          "column": 16
+        }
+      ]
+    },
     "9db205c6055bacc4": {
       "source": "插件运行时初始化失败",
       "kind": "text",
@@ -3934,6 +4601,18 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 272,
           "column": 9
+        }
+      ]
+    },
+    "9e2f8bd65113a28e": {
+      "source": "复制授权标识",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 336,
+          "column": 103
         }
       ]
     },
@@ -4025,7 +4704,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 224,
+          "line": 220,
           "column": 26
         }
       ]
@@ -4073,7 +4752,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 56,
+          "line": 54,
           "column": 34
         }
       ]
@@ -4157,18 +4836,6 @@
         }
       ]
     },
-    "a2deadced44ec8e3": {
-      "source": "输入激活码",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 45,
-          "column": 73
-        }
-      ]
-    },
     "a3030bf8f16dc63c": {
       "source": "保存",
       "kind": "text",
@@ -4206,7 +4873,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 161,
+          "line": 157,
           "column": 133
         },
         {
@@ -4232,20 +4899,6 @@
           "file": "features/models/LegacyModelImport.tsx",
           "line": 43,
           "column": 11
-        }
-      ]
-    },
-    "a3548a47507620aa": {
-      "source": "Cursor Way 助手 v{version}",
-      "kind": "template",
-      "placeholders": [
-        "version"
-      ],
-      "refs": [
-        {
-          "file": "shell/AppHeader.tsx",
-          "line": 34,
-          "column": 18
         }
       ]
     },
@@ -4354,6 +5007,18 @@
         }
       ]
     },
+    "a6dda0ae9a2aa92e": {
+      "source": "停止服务失败，授权状态未更改",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 235,
+          "column": 59
+        }
+      ]
+    },
     "a748cc074f78de00": {
       "source": "查看详情",
       "kind": "text",
@@ -4385,6 +5050,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 100,
           "column": 61
+        }
+      ]
+    },
+    "a7e4425d4b507fc8": {
+      "source": "我已阅读并同意《用户协议》和《隐私政策》",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 386,
+          "column": 171
         }
       ]
     },
@@ -4438,18 +5115,6 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 105,
           "column": 25
-        }
-      ]
-    },
-    "aa524c82f520ba29": {
-      "source": "公告与帮助",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/LegalSupportCard.tsx",
-          "line": 72,
-          "column": 24
         }
       ]
     },
@@ -4512,9 +5177,19 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 54,
-          "column": 138
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 336,
+          "column": 264
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 336,
+          "column": 282
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 398,
+          "column": 45
         }
       ]
     },
@@ -4604,15 +5279,15 @@
         }
       ]
     },
-    "b0538ff56623be40": {
-      "source": "查看公告",
+    "b0385cfe4b424d83": {
+      "source": "历史",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/LegalSupportCard.tsx",
-          "line": 75,
-          "column": 71
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 326,
+          "column": 233
         }
       ]
     },
@@ -4684,6 +5359,18 @@
         }
       ]
     },
+    "b26b245416e83b25": {
+      "source": "确认解绑",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 398,
+          "column": 104
+        }
+      ]
+    },
     "b4411558b932266f": {
       "source": "上游类型",
       "kind": "text",
@@ -4720,15 +5407,15 @@
         }
       ]
     },
-    "b4f89c76a03d96ae": {
-      "source": "退出授权",
+    "b4f7091fd2db175e": {
+      "source": "额度已用完，服务不可启动",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 53,
-          "column": 99
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 361,
+          "column": 143
         }
       ]
     },
@@ -4773,6 +5460,18 @@
         }
       ]
     },
+    "b52a53ae4e471293": {
+      "source": "本地服务正在运行",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 361,
+          "column": 111
+        }
+      ]
+    },
     "b6725f218ebaef26": {
       "source": "已显示 Dock 栏图标",
       "kind": "text",
@@ -4792,7 +5491,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 133,
+          "line": 131,
           "column": 45
         }
       ]
@@ -4818,7 +5517,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 261,
+          "line": 257,
           "column": 22
         }
       ]
@@ -4910,6 +5609,33 @@
         }
       ]
     },
+    "ba5a4c81d9ad935e": {
+      "source": "请输入激活码",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 253,
+          "column": 27
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 271,
+          "column": 27
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 325,
+          "column": 113
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 399,
+          "column": 170
+        }
+      ]
+    },
     "ba6403d22876d626": {
       "source": "冷却中",
       "kind": "text",
@@ -4961,7 +5687,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 253,
+          "line": 249,
           "column": 40
         }
       ]
@@ -4977,6 +5703,30 @@
           "file": "features/settings/ConfigTransferCard.tsx",
           "line": 44,
           "column": 15
+        }
+      ]
+    },
+    "bbd65d933bcacc31": {
+      "source": "使用量统计、请求次数和服务所需的必要操作记录。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 146,
+          "column": 110
+        }
+      ]
+    },
+    "bc87a4121a0873b3": {
+      "source": "刷新统计",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 347,
+          "column": 98
         }
       ]
     },
@@ -5009,6 +5759,18 @@
         }
       ]
     },
+    "bef280f9eb392495": {
+      "source": "对话轮次",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 352,
+          "column": 26
+        }
+      ]
+    },
     "bf57afd709694b55": {
       "source": "概览时间范围",
       "kind": "text",
@@ -5035,18 +5797,6 @@
         }
       ]
     },
-    "c081e63133eb5c30": {
-      "source": "授权状态已更新",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 31,
-          "column": 32
-        }
-      ]
-    },
     "c0b3fbff51ccc40b": {
       "source": "完成",
       "kind": "text",
@@ -5056,6 +5806,18 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 278,
           "column": 45
+        }
+      ]
+    },
+    "c15b426d34901833": {
+      "source": "授权失效",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 136,
+          "column": 63
         }
       ]
     },
@@ -5102,6 +5864,18 @@
         }
       ]
     },
+    "c38ae59c7bb83a91": {
+      "source": "服务已启动",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 284,
+          "column": 37
+        }
+      ]
+    },
     "c54863655e879b36": {
       "source": "当前系统不支持插件运行时",
       "kind": "text",
@@ -5111,20 +5885,6 @@
           "file": "features/plugins/PluginManagementPage.tsx",
           "line": 100,
           "column": 11
-        }
-      ]
-    },
-    "c552526886540387": {
-      "source": "访问令牌有效期至 {date}",
-      "kind": "template",
-      "placeholders": [
-        "date"
-      ],
-      "refs": [
-        {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 57,
-          "column": 75
         }
       ]
     },
@@ -5178,6 +5938,18 @@
           "file": "features/calls/CallDetailsPage.tsx",
           "line": 29,
           "column": 26
+        }
+      ]
+    },
+    "c934da16aed7c2ba": {
+      "source": "可输入新激活码切换授权",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 325,
+          "column": 94
         }
       ]
     },
@@ -5251,6 +6023,18 @@
         }
       ]
     },
+    "cb4ba40bf823511d": {
+      "source": "使用说明",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 312,
+          "column": 14
+        }
+      ]
+    },
     "cb99f0138b032687": {
       "source": "初始化将下载并安装插件运行时。",
       "kind": "text",
@@ -5287,12 +6071,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 146,
+          "line": 142,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 152,
+          "line": 148,
           "column": 20
         }
       ]
@@ -5304,8 +6088,20 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 183,
+          "line": 179,
           "column": 21
+        }
+      ]
+    },
+    "d02bc3a4570779b5": {
+      "source": "同步授权和统计",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 347,
+          "column": 77
         }
       ]
     },
@@ -5318,6 +6114,18 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 38,
           "column": 30
+        }
+      ]
+    },
+    "d0d3ee9f6ccfcd86": {
+      "source": "查看今日公告",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 319,
+          "column": 75
         }
       ]
     },
@@ -5340,20 +6148,8 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 135,
+          "line": 133,
           "column": 7
-        }
-      ]
-    },
-    "d1e8ea7f452003b0": {
-      "source": "解绑激活码",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 49,
-          "column": 27
         }
       ]
     },
@@ -5409,14 +6205,14 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 332,
+          "column": 217
+        },
+        {
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 319,
           "column": 675
-        },
-        {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 41,
-          "column": 126
         },
         {
           "file": "shared/ui/Modal.tsx",
@@ -5461,20 +6257,15 @@
         }
       ]
     },
-    "d59f5c377d740d12": {
-      "source": "售后支持",
+    "d5b42940b065ce4a": {
+      "source": "停止服务",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/LegalSupportCard.tsx",
-          "line": 61,
-          "column": 52
-        },
-        {
-          "file": "features/settings/LegalSupportCard.tsx",
-          "line": 78,
-          "column": 75
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 369,
+          "column": 140
         }
       ]
     },
@@ -5509,6 +6300,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 115,
           "column": 137
+        }
+      ]
+    },
+    "d6ba6cf9521732c6": {
+      "source": "激活后开启",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 361,
+          "column": 163
         }
       ]
     },
@@ -5547,6 +6350,18 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 329,
           "column": 27
+        }
+      ]
+    },
+    "d85cf9275c207601": {
+      "source": "2. 使用规范",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 158,
+          "column": 16
         }
       ]
     },
@@ -5600,6 +6415,18 @@
         }
       ]
     },
+    "da5e1b8e265ddfe6": {
+      "source": "软件可能因版本更新、网络状态、第三方服务变更或服务器策略调整而发生功能变化、中断或停止。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 157,
+          "column": 102
+        }
+      ]
+    },
     "da7ae985487c38e6": {
       "source": "近1小时",
       "kind": "text",
@@ -5609,6 +6436,18 @@
           "file": "features/home/overview/OverviewTimeRangeFilter.tsx",
           "line": 34,
           "column": 29
+        }
+      ]
+    },
+    "da7bf3099144f1ef": {
+      "source": "管理本地模型和 Cursor 接管",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 310,
+          "column": 38
         }
       ]
     },
@@ -5653,18 +6492,6 @@
         }
       ]
     },
-    "dbc5c598c1d2f3fc": {
-      "source": "输入当前激活码",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 50,
-          "column": 79
-        }
-      ]
-    },
     "dbd3596e4a86f3c2": {
       "source": "配置模型",
       "kind": "text",
@@ -5689,27 +6516,15 @@
         }
       ]
     },
-    "dcfe516d1114e14f": {
-      "source": "同步",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 41,
-          "column": 138
-        }
-      ]
-    },
     "dd1286c29e9b158b": {
       "source": "激活",
       "kind": "text",
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 47,
-          "column": 152
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 332,
+          "column": 252
         }
       ]
     },
@@ -5773,6 +6588,18 @@
         }
       ]
     },
+    "df2f74a67a508f49": {
+      "source": "已使用 / 总额度",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 355,
+          "column": 121
+        }
+      ]
+    },
     "df3d58c7d84b85f2": {
       "source": "设置",
       "kind": "text",
@@ -5785,13 +6612,25 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 297,
+          "line": 293,
           "column": 30
         },
         {
           "file": "shell/AppLayout.tsx",
           "line": 34,
           "column": 29
+        }
+      ]
+    },
+    "df69576c712cfc11": {
+      "source": "2. 使用目的",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 147,
+          "column": 18
         }
       ]
     },
@@ -5809,18 +6648,6 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 64,
           "column": 32
-        }
-      ]
-    },
-    "dfa5c82617b6fdc3": {
-      "source": "尚未绑定激活码",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 40,
-          "column": 92
         }
       ]
     },
@@ -5845,6 +6672,30 @@
           "file": "features/settings/ProxySettingsCard.tsx",
           "line": 75,
           "column": 123
+        }
+      ]
+    },
+    "e026c6693dc517e4": {
+      "source": "未绑定",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 336,
+          "column": 180
+        }
+      ]
+    },
+    "e0373be77db4d8be": {
+      "source": "免魔法模式",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 361,
+          "column": 66
         }
       ]
     },
@@ -5977,6 +6828,18 @@
         }
       ]
     },
+    "e36135090dd61fee": {
+      "source": "在您开始使用本软件前，请先阅读并同意以下条款。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 155,
+          "column": 12
+        }
+      ]
+    },
     "e3eb9938c2608f95": {
       "source": "导出或导入完整配置",
       "kind": "text",
@@ -6019,9 +6882,19 @@
       "placeholders": [],
       "refs": [
         {
-          "file": "features/settings/LegalSupportCard.tsx",
-          "line": 77,
-          "column": 72
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 143,
+          "column": 14
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 384,
+          "column": 288
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 390,
+          "column": 288
         }
       ]
     },
@@ -6073,7 +6946,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 69,
+          "line": 67,
           "column": 17
         }
       ]
@@ -6087,6 +6960,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 268,
           "column": 43
+        }
+      ]
+    },
+    "e6fc5eb8c3b83c01": {
+      "source": "未启动",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 338,
+          "column": 115
         }
       ]
     },
@@ -6136,6 +7021,18 @@
         }
       ]
     },
+    "e8a4f7c09d1604eb": {
+      "source": "服务状态",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 338,
+          "column": 16
+        }
+      ]
+    },
     "e8b1268c1e3610f2": {
       "source": "已存在",
       "kind": "text",
@@ -6145,6 +7042,18 @@
           "file": "features/models/LegacyModelImport.tsx",
           "line": 71,
           "column": 66
+        }
+      ]
+    },
+    "e96762d0997e3bb5": {
+      "source": "服务已停止",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 284,
+          "column": 50
         }
       ]
     },
@@ -6167,7 +7076,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 143,
+          "line": 139,
           "column": 26
         }
       ]
@@ -6208,6 +7117,18 @@
         }
       ]
     },
+    "eba0cd02b120f0fa": {
+      "source": "token消耗",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 353,
+          "column": 26
+        }
+      ]
+    },
     "eba54690937bc532": {
       "source": "账号管理",
       "kind": "text",
@@ -6231,6 +7152,20 @@
           "file": "features/settings/PricingSettingsCard.tsx",
           "line": 33,
           "column": 21
+        }
+      ]
+    },
+    "ec9aa003e09bad52": {
+      "source": "版本号：v{version}",
+      "kind": "template",
+      "placeholders": [
+        "version"
+      ],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 372,
+          "column": 48
         }
       ]
     },
@@ -6287,18 +7222,6 @@
         }
       ]
     },
-    "ee45c2c86b1d4ce3": {
-      "source": "远程授权",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 37,
-          "column": 29
-        }
-      ]
-    },
     "ee6b89a6a740a4c4": {
       "source": "端口被占用时会自动选择新的随机端口并保存。修改后需要重启软件才会生效。",
       "kind": "text",
@@ -6306,7 +7229,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 202,
+          "line": 198,
           "column": 16
         }
       ]
@@ -6322,6 +7245,18 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 434,
           "column": 84
+        }
+      ]
+    },
+    "eef136e512fcdebb": {
+      "source": "1. 服务说明",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 157,
+          "column": 16
         }
       ]
     },
@@ -6467,7 +7402,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 228,
+          "line": 224,
           "column": 21
         }
       ]
@@ -6565,8 +7500,20 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 170,
+          "line": 166,
           "column": 21
+        }
+      ]
+    },
+    "fa63816d858c3d89": {
+      "source": "激活码、授权状态、设备解绑状态、软件版本和服务状态。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 146,
+          "column": 43
         }
       ]
     },
@@ -6708,18 +7655,6 @@
         }
       ]
     },
-    "fdc1183b68106c4e": {
-      "source": "未激活",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/LicenseSettingsCard.tsx",
-          "line": 13,
-          "column": 10
-        }
-      ]
-    },
     "fdc4cabc370fa3f7": {
       "source": "暂无选项",
       "kind": "text",
@@ -6763,7 +7698,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 288,
+          "line": 284,
           "column": 38
         }
       ]
@@ -6790,7 +7725,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 161,
+          "line": 157,
           "column": 121
         },
         {
@@ -6819,18 +7754,30 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 64,
+          "line": 62,
           "column": 46
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 182,
+          "line": 178,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 197,
+          "line": 193,
           "column": 58
+        }
+      ]
+    },
+    "ffe5930d668a6aab": {
+      "source": "用于统计用量、排查故障、定位异常和提供售后支持。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 147,
+          "column": 74
         }
       ]
     }

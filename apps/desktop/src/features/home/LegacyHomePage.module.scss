@@ -1,0 +1,60 @@
+@use "../../styles/typography" as type;
+
+.layout { --app-content-top: 0px; --app-page-padding: 0px; --app-page-max-width: 100%; height: calc(100% - var(--window-header-height)); margin-top: var(--window-header-height); background: #101114; }
+.virtualContent { padding-bottom: 0 !important; }
+.page { max-width: 420px; padding: 10px 12px 8px; margin: 0 auto; color: #e7e9ed; }
+.card { padding: 11px 12px; background: #1b1c1e; border: 1px solid #2c3034; border-radius: 7px; box-shadow: 0 4px 14px rgb(0 0 0 / 18%); }
+.card + .card { margin-top: 10px; }
+.sectionHeader { display: flex; align-items: center; min-height: 22px; gap: 6px; }
+.sectionTitle { display: flex; align-items: center; gap: 7px; min-width: 0; margin-right: auto; color: #f1f1f1; font-size: type.$font-size-xs; font-weight: 600; }
+.purpleDot, .greenDot { width: 8px; height: 8px; border-radius: 50%; background: #bd75ff; box-shadow: 0 0 10px rgb(189 117 255 / 38%); }
+.greenDot { background: #27d98f; box-shadow: 0 0 10px rgb(39 217 143 / 32%); }
+.iconButton { width: 24px; height: 24px; display: grid; place-items: center; padding: 0; color: #9ba3af; background: transparent; border: 0; border-radius: 4px; }
+.iconButton:hover { color: #fff; background: #2a2d30; }
+.iconButton:disabled { opacity: .45; cursor: default; }
+.status { min-width: 65px; height: 22px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 7px; border: 1px solid #3c4146; border-radius: 999px; color: #aeb5bf; background: #24272a; font-size: type.$font-size-2xs; white-space: nowrap; }
+.status i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.active { color: #39eb9a; background: #102c20; border-color: #1b563a; }
+.warning { color: #ffd08b; background: #2b1d13; border-color: #754324; }
+.inactive { color: #aeb5bf; }
+.activationRow { display: flex; gap: 7px; margin-top: 10px; }
+.codeField { position: relative; flex: 1; min-width: 0; }
+.codeField input, .unbindDialog input { width: 100%; height: 31px; padding: 0 57px 0 10px; color: #eceef0; background: #232527; border: 1px solid #3b3f44; border-radius: 5px; outline: none; font-size: type.$font-size-xs; }
+.codeField input:focus, .unbindDialog input:focus { border-color: #4a9fed; }
+.historyButton { position: absolute; top: 4px; right: 4px; height: 23px; padding: 0 6px; color: #aab1bb; background: transparent; border: 0; border-radius: 3px; font-size: type.$font-size-2xs; }
+.historyButton:hover { color: #fff; background: #34383c; }
+.historyButton:disabled { color: #555b63; cursor: default; }
+.historyMenu { position: absolute; z-index: 10; top: calc(100% + 5px); right: 0; left: 0; overflow: hidden; background: #202225; border: 1px solid #3b4045; border-radius: 5px; box-shadow: 0 10px 26px rgb(0 0 0 / 46%); }
+.historyMenu button { width: 100%; min-height: 29px; padding: 0 9px; color: #e4e6e9; background: transparent; border: 0; font-size: type.$font-size-xs; text-align: left; }
+.historyMenu button:hover { background: #2b2e32; }
+.historyMenu .clearHistory { color: #ffc76a; border-top: 1px solid #3b4045; text-align: center; }
+.actionButton { min-width: 54px; min-height: 31px; padding: 0 10px; border: 0; border-radius: 5px; color: #fff; font-size: type.$font-size-xs; }
+.actionButton:disabled { opacity: .56; cursor: default; }
+.primaryButton { background: #287dce; }.primaryButton:hover { background: #3190e7; }
+.warningButton { background: #b96d20; }.warningButton:hover { background: #d18128; }
+.detailGrid { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 3px 8px; margin: 9px 0 0; font-size: type.$font-size-xs; line-height: 22px; }
+.detailGrid dt { color: #9ba3ad; }.detailGrid dd { min-width: 0; margin: 0; color: #e3e5e8; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; }
+.detailGrid dd > button:first-child { max-width: calc(100% - 38px); overflow: hidden; padding: 0; color: inherit; background: transparent; border: 0; text-overflow: ellipsis; vertical-align: middle; white-space: nowrap; }
+.detailGrid dd > button:first-child:hover { color: #78bcff; }
+.unlinkButton { margin-left: 6px; padding: 1px 4px; color: #ffc36a; background: #392a19; border: 1px solid #674520; border-radius: 3px; font-size: type.$font-size-2xs; }
+.unlinkButton:hover { color: #ffe0aa; }.unlinkButton:disabled { opacity: .45; cursor: default; }
+.serviceOn { color: #31e697 !important; }
+.headerActions { display: flex; gap: 2px; }.spinning { animation: spin .8s linear infinite; }
+.metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 10px; overflow: hidden; border: 1px solid #303438; border-radius: 7px; background: #202224; }
+.metrics > div { min-width: 0; min-height: 67px; display: flex; flex-direction: column; align-items: center; padding: 8px 5px; border-right: 1px solid #303438; }.metrics > div:last-child { border-right: 0; }
+.metrics span { color: #9098a3; font-size: type.$font-size-2xs; white-space: nowrap; }.metrics strong { margin-top: 11px; color: #d4d8dd; font-family: var(--oa-number-font); font-size: type.$font-size-xxl; font-weight: 400; line-height: 1; white-space: nowrap; }
+.usageLine { display: flex; align-items: baseline; gap: 5px; margin-top: 10px; }.usageLine strong { color: #fff; font-family: var(--oa-number-font); font-size: type.$font-size-xxl; }.usageLine span { color: #969da5; font-size: type.$font-size-xs; }
+.progress { height: 5px; margin-top: 8px; overflow: hidden; background: #303337; border-radius: 999px; }.progress i { display: block; height: 100%; min-width: 2px; background: #28d88c; border-radius: inherit; transition: width .2s ease; }
+.usageFooter { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; color: #9aa3ad; font-size: type.$font-size-xs; }.usageFooter span { min-width: 0; }.usageFooter b { color: #38e79b; }.usageFooter small { margin-left: 7px; color: #8f98a2; font-size: type.$font-size-2xs; white-space: nowrap; }.usageFooter button { flex: 0 0 auto; padding: 0; color: #3be79f; background: transparent; border: 0; font-size: inherit; }.usageFooter button:hover { color: #9bffd0; }
+.feature { min-height: 52px; display: flex; align-items: center; gap: 9px; padding: 8px 10px; margin-top: 10px; border: 1px solid; border-radius: 7px; }.modeFeature { color: #e8c85b; background: #2a271c; border-color: #5b4b20; }.modelFeature { color: #39e99b; background: #17231d; border-color: #214532; }
+.featureIcon { width: 31px; height: 31px; display: grid; place-items: center; flex: 0 0 auto; border: 1px solid currentColor; border-radius: 7px; font-size: type.$font-size-xs; font-weight: 700; }.feature > div:nth-child(2) { min-width: 0; flex: 1; display: grid; gap: 2px; }.feature strong { font-size: type.$font-size-xs; }.feature small { overflow: hidden; color: #b7b39b; font-size: type.$font-size-2xs; text-overflow: ellipsis; white-space: nowrap; }.modelFeature small { color: #d7e5dd; }.feature > span { padding: 3px 7px; border: 1px solid currentColor; border-radius: 5px; background: rgb(0 0 0 / 12%); font-size: type.$font-size-2xs; font-weight: 600; white-space: nowrap; }
+.serviceActions { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 10px; }.serviceActions button { height: 34px; color: #fff; border: 0; border-radius: 5px; font-size: type.$font-size-xs; font-weight: 600; }.serviceActions button:disabled { opacity: .42; cursor: default; }.startButton { background: #247acc; }.startButton:hover { background: #318ce3; }.stopButton { background: #a63c42; }.stopButton:hover { background: #c54b52; }
+.footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 33px; color: #89929d; font-size: type.$font-size-2xs; }.footer > div { display: flex; gap: 6px; }.footer button, .helpButton { min-height: 24px; padding: 0 8px; color: #cbd1d9; background: #25282b; border: 1px solid #3a3f44; border-radius: 4px; font-size: type.$font-size-2xs; }.footer button:hover, .helpButton:hover { color: #fff; background: #303438; }
+.dialogText { white-space: pre-wrap; color: var(--vscode-descriptionForeground); font-size: type.$font-size-xs; line-height: 1.65; }.helpButton { margin-top: 14px; color: #ffd072; }
+.legalTabs { display: flex; gap: 6px; margin-bottom: 10px; }.legalTabs button { min-height: 27px; padding: 0 9px; color: var(--vscode-descriptionForeground); background: transparent; border: 1px solid transparent; border-radius: 4px 4px 0 0; font-size: type.$font-size-xs; }.legalTabs button[data-active] { color: var(--vscode-foreground); background: var(--vscode-input-background); border-color: var(--vscode-input-border); }
+.legalText { display: grid; gap: 12px; color: var(--vscode-descriptionForeground); font-size: type.$font-size-xs; line-height: 1.65; }.legalText p { margin: 0; }.legalText section { display: grid; gap: 5px; }.legalText strong { color: var(--vscode-foreground); }.legalText ul { margin: 0; padding-left: 18px; }
+.agreementCheck { display: flex; align-items: center; gap: 7px; margin-top: 13px; color: var(--vscode-foreground); font-size: type.$font-size-xs; }.agreementCheck input { width: 14px; height: 14px; flex: 0 0 auto; accent-color: #287dce; }.agreementCheck span { min-width: 0; }
+.settingsList { display: grid; gap: 8px; }.settingsList button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; padding: 9px; color: var(--vscode-foreground); background: var(--vscode-input-background); border: 1px solid var(--vscode-input-border); border-radius: 6px; text-align: left; }.settingsList button:hover { background: var(--vscode-list-hoverBackground); }.settingsList span { min-width: 0; flex: 1; display: grid; gap: 3px; }.settingsList strong { font-size: type.$font-size-xs; }.settingsList small { overflow: hidden; color: var(--vscode-descriptionForeground); font-size: type.$font-size-2xs; text-overflow: ellipsis; white-space: nowrap; }.settingsList b { color: var(--vscode-descriptionForeground); font-size: type.$font-size-xl; font-weight: 400; }
+.unbindDialog { display: grid; gap: 10px; color: var(--vscode-descriptionForeground); font-size: type.$font-size-xs; line-height: 1.55; }.unbindDialog p { margin: 0; }.unbindDialog input { padding-right: 10px; color: var(--vscode-input-foreground); background: var(--vscode-input-background); border-color: var(--vscode-input-border); }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (max-width: 420px) { .page { padding-inline: 8px; }.card { padding-inline: 10px; } }

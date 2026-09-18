@@ -9,7 +9,7 @@ import {
 } from "../shared/ui/icons";
 import styles from "./WindowControls.module.scss";
 
-export function WindowControls() {
+export function WindowControls({ allowMaximize = true }: { allowMaximize?: boolean }) {
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -47,15 +47,15 @@ export function WindowControls() {
     >
       <Icon icon={windowMinimizeIcon} size="1.1em" />
     </button>
-    <button
-      type="button"
-      className={styles.button}
-      aria-label={maximizeLabel}
-      title={maximizeLabel}
-      onClick={() => void appWindow.toggleMaximize()}
-    >
-      <Icon icon={maximized ? windowRestoreIcon : windowMaximizeIcon} size="1.1em" />
-    </button>
+    {allowMaximize && <button
+        type="button"
+        className={styles.button}
+        aria-label={maximizeLabel}
+        title={maximizeLabel}
+        onClick={() => void appWindow.toggleMaximize()}
+      >
+        <Icon icon={maximized ? windowRestoreIcon : windowMaximizeIcon} size="1.1em" />
+      </button>}
     <button
       type="button"
       className={[styles.button, styles.close].join(" ")}

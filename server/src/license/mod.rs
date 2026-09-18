@@ -2,12 +2,13 @@
 //!
 //! The UI only receives [`LicenseStatus`]. Private device material and tokens
 //! are stored in a DPAPI-protected envelope on Windows.
+mod models;
 mod vault;
 
 use std::{fs, path::PathBuf, sync::Arc, time::Duration};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Local, NaiveDateTime, TimeZone, Utc};
 use reqwest::{header, StatusCode};
 use ring::{
     rand::SystemRandom,
@@ -17,7 +18,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::sync::Mutex;
 
-use crate::{config, network::NetworkClients, store::Store, Error, Result};
+use crate::{
+    config, model::ModelConfigInput, network::NetworkClients, store::Store, Error, Result,
+};
+
+use self::models::{public_data, remote_model_inputs_from_value, stored_data};
 
 const API_BASE: &str = "https://cursor.vei1.com/api/cursor/v1";
 const PROTOCOL_VERSION: u8 = 2;
@@ -158,7 +163,10 @@ impl LicenseService {
             )
             .await
             .map_err(LicenseFailure::into_error)?;
-        self.apply_response(&mut state, &mut secret, code, data)?;
+        let models = self.apply_response(&mut state, &mut secret, code, data)?;
+        if let Some(models) = models {
+            self.store.replace_models(&models).await?;
+        }
         self.save(&state, &secret)?;
         Ok(public_status(&state))
     }
@@ -183,7 +191,10 @@ impl LicenseService {
             Err(error) => return Err(error.into_error()),
         };
         let code = secret.license_code.clone();
-        self.apply_response(&mut state, &mut secret, &code, data)?;
+        let models = self.apply_response(&mut state, &mut secret, &code, data)?;
+        if let Some(models) = models {
+            self.store.replace_models(&models).await?;
+        }
         self.save(&state, &secret)?;
         Ok(public_status(&state))
     }
@@ -192,35 +203,34 @@ impl LicenseService {
         let _operation = self.operation.lock().await;
         let mut state = self.load_state()?;
         let mut secret = self.load_secret(&state)?;
-        if secret.access_token.is_empty() {
-            return Ok(public_status(&state));
-        }
-        let key_pair = self.key_pair(&secret)?;
-        let payload = serde_json::json!({
-            "access_token": secret.access_token,
-            "license_token": secret.access_token,
-            "device_id": state.device_id,
-            "app_version": self.app_version,
-            "platform": std::env::consts::OS,
-        });
-        let request = self
-            .request(
-                &key_pair,
-                "/license/logout",
-                payload,
-                Some(&secret.access_token),
-                &[
-                    &secret.access_token,
-                    &state.device_id,
-                    &self.app_version,
-                    std::env::consts::OS,
-                ],
-            )
-            .await;
-        if let Err(error) = request {
-            if !matches!(error, LicenseFailure::Api { ref code, .. } if code == "1006" || code == "1010")
-            {
-                return Err(error.into_error());
+        if !secret.access_token.is_empty() {
+            let key_pair = self.key_pair(&secret)?;
+            let payload = serde_json::json!({
+                "access_token": secret.access_token,
+                "license_token": secret.access_token,
+                "device_id": state.device_id,
+                "app_version": self.app_version,
+                "platform": std::env::consts::OS,
+            });
+            let request = self
+                .request(
+                    &key_pair,
+                    "/license/logout",
+                    payload,
+                    Some(&secret.access_token),
+                    &[
+                        &secret.access_token,
+                        &state.device_id,
+                        &self.app_version,
+                        std::env::consts::OS,
+                    ],
+                )
+                .await;
+            if let Err(error) = request {
+                if !matches!(error, LicenseFailure::Api { ref code, .. } if code == "1006" || code == "1010")
+                {
+                    return Err(error.into_error());
+                }
             }
         }
         secret.access_token.clear();
@@ -232,6 +242,7 @@ impl LicenseService {
         state.refresh_token_expires_at = None;
         state.synced_at_ms = None;
         state.data = serde_json::json!({});
+        self.store.clear_models().await?;
         self.save(&state, &secret)?;
         Ok(public_status(&state))
     }
@@ -297,6 +308,7 @@ impl LicenseService {
         state.refresh_token_expires_at = None;
         state.synced_at_ms = None;
         state.data = serde_json::json!({});
+        self.store.clear_models().await?;
         self.save(&state, &secret)?;
         Ok(public_status(&state))
     }
@@ -548,7 +560,7 @@ impl LicenseService {
         secret: &mut StoredSecret,
         license_code: &str,
         data: serde_json::Value,
-    ) -> Result<()> {
+    ) -> Result<Option<Vec<ModelConfigInput>>> {
         let object = data
             .as_object()
             .ok_or_else(|| Error::Provider("授权服务响应缺少授权数据".into()))?;
@@ -560,6 +572,10 @@ impl LicenseService {
         if access.is_empty() || refresh.is_empty() {
             return Err(Error::Provider("授权服务未返回完整令牌".into()));
         }
+        let models = data
+            .get("model_groups")
+            .map(|groups| remote_model_inputs_from_value(groups, &access))
+            .transpose()?;
         secret.access_token = access;
         secret.refresh_token = refresh;
         secret.license_code = license_code.into();
@@ -574,8 +590,14 @@ impl LicenseService {
             .unwrap_or(60)
             .clamp(60, 300);
         state.synced_at_ms = Some(Utc::now().timestamp_millis());
-        state.data = redact_data(data);
-        Ok(())
+        let previous_groups = state.data.get("model_groups").cloned();
+        state.data = stored_data(data);
+        if state.data.get("model_groups").is_none() {
+            if let (Some(groups), Some(object)) = (previous_groups, state.data.as_object_mut()) {
+                object.insert("model_groups".into(), groups);
+            }
+        }
+        Ok(models)
     }
 
     fn load_state(&self) -> Result<StoredState> {
@@ -645,7 +667,7 @@ fn public_status(state: &StoredState) -> LicenseStatus {
         refresh_token_expires_at: state.refresh_token_expires_at.clone(),
         synced_at_ms: state.synced_at_ms,
         poll_interval_seconds: state.poll_interval_seconds,
-        data: state.data.clone(),
+        data: public_data(&state.data),
     }
 }
 
@@ -715,9 +737,17 @@ fn random_text(bytes: usize) -> Result<String> {
 fn token_expires_soon(value: Option<&str>) -> bool {
     let Some(value) = value else { return true };
     let parsed = DateTime::parse_from_rfc3339(value)
+        .ok()
         .map(|value| value.with_timezone(&Utc))
-        .or_else(|_| {
+        .or_else(|| {
             DateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S%z")
+                .ok()
+                .map(|value| value.with_timezone(&Utc))
+        })
+        .or_else(|| {
+            NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M:%S")
+                .ok()
+                .and_then(|value| Local.from_local_datetime(&value).single())
                 .map(|value| value.with_timezone(&Utc))
         });
     parsed
@@ -770,32 +800,20 @@ fn http_message(status: StatusCode) -> &'static str {
     }
 }
 
-fn redact_data(value: serde_json::Value) -> serde_json::Value {
-    match value {
-        serde_json::Value::Array(values) => {
-            serde_json::Value::Array(values.into_iter().map(redact_data).collect())
-        }
-        serde_json::Value::Object(values) => serde_json::Value::Object(
-            values
-                .into_iter()
-                .filter_map(|(key, value)| {
-                    let normalized = key.to_ascii_lowercase();
-                    if matches!(
-                        normalized.as_str(),
-                        "access_token"
-                            | "refresh_token"
-                            | "license_token"
-                            | "license_code"
-                            | "device_signature"
-                            | "device_private_key"
-                    ) {
-                        None
-                    } else {
-                        Some((key, redact_data(value)))
-                    }
-                })
-                .collect(),
-        ),
-        value => value,
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_server_local_time_without_an_explicit_offset() {
+        let future = (Local::now() + chrono::Duration::minutes(10))
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
+        let past = (Local::now() - chrono::Duration::minutes(10))
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
+
+        assert!(!token_expires_soon(Some(&future)));
+        assert!(token_expires_soon(Some(&past)));
     }
 }

@@ -1,10 +1,10 @@
 {
   "imports": {
-    "cursor-byok:plugin": "./plugin.ts",
-    "cursor-byok:provider": "./provider.ts",
-    "cursor-byok:model": "./model.ts",
-    "cursor-byok:resource": "./resource.ts",
-    "cursor-byok:protocol/openai-responses": "./protocol/openai_responses.ts",
-    "cursor-byok:protocol/openai-chat": "./protocol/openai_chat.ts"
+    "cursor-way:plugin": "./plugin.ts",
+    "cursor-way:provider": "./provider.ts",
+    "cursor-way:model": "./model.ts",
+    "cursor-way:resource": "./resource.ts",
+    "cursor-way:protocol/openai-responses": "./protocol/openai_responses.ts",
+    "cursor-way:protocol/openai-chat": "./protocol/openai_chat.ts"
   }
 }

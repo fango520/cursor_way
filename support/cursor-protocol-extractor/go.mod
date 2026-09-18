@@ -1,4 +1,4 @@
-module github.com/leookun/cursor-byok/cursor-proto
+module github.com/fango520/cursor_way/cursor-proto
 
 go 1.25.8
 

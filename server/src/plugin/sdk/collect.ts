@@ -1,4 +1,4 @@
-import { __descriptor, __getRegisteredPlugin } from "cursor-byok:plugin";
+import { __descriptor, __getRegisteredPlugin } from "cursor-way:plugin";
 
 if (Deno.args.length !== 1) throw new Error("plugin entry URL is required");
 await import(Deno.args[0]);

@@ -3,9 +3,9 @@ import type {
   ProviderOutput,
   ProviderResult,
   ProviderSupport,
-} from "cursor-byok:provider";
-import type { PluginContext } from "cursor-byok:plugin";
-import { HttpError, streamOpenAiChat } from "cursor-byok:protocol/openai-chat";
+} from "cursor-way:provider";
+import type { PluginContext } from "cursor-way:plugin";
+import { HttpError, streamOpenAiChat } from "cursor-way:protocol/openai-chat";
 import { grokModels } from "./models.ts";
 import { type AccountData, accountData, quotaExhaustedPatch, RESOURCE_TYPE } from "./resources.ts";
 

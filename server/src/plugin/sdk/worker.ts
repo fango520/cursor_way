@@ -1,6 +1,6 @@
-import { __getRegisteredPlugin, type JsonValue, type NetworkEventStream, type PluginContext } from "cursor-byok:plugin";
-import type { ModelEvent, ProviderSupport } from "cursor-byok:provider";
-import type { ResourceAddMethod, ResourceSupport } from "cursor-byok:resource";
+import { __getRegisteredPlugin, type JsonValue, type NetworkEventStream, type PluginContext } from "cursor-way:plugin";
+import type { ModelEvent, ProviderSupport } from "cursor-way:provider";
+import type { ResourceAddMethod, ResourceSupport } from "cursor-way:resource";
 
 if (Deno.args.length !== 1) throw new Error("plugin entry URL is required");
 await import(Deno.args[0]);

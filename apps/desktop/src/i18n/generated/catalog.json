@@ -1140,18 +1140,6 @@
         }
       ]
     },
-    "29fbbef32a6eb58b": {
-      "source": "不再显示此广告",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shell/AppLayout.tsx",
-          "line": 247,
-          "column": 14
-        }
-      ]
-    },
     "2a2773134a829016": {
       "source": "按历史 LLM 调用记录汇总，进行中的调用不计入。",
       "kind": "text",
@@ -1272,16 +1260,6 @@
           "file": "shared/ui/Modal.tsx",
           "line": 42,
           "column": 200
-        },
-        {
-          "file": "shell/AppLayout.tsx",
-          "line": 237,
-          "column": 20
-        },
-        {
-          "file": "shell/AppLayout.tsx",
-          "line": 248,
-          "column": 20
         }
       ]
     },
@@ -1387,18 +1365,6 @@
           "file": "features/calls/CallDetails.tsx",
           "line": 24,
           "column": 6
-        }
-      ]
-    },
-    "2f7ba5fd1d12f7f9": {
-      "source": "打开使用教程？",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shell/AppLayout.tsx",
-          "line": 236,
-          "column": 14
         }
       ]
     },
@@ -1530,11 +1496,6 @@
           "file": "shared/ui/ConfirmDialog.tsx",
           "line": 4,
           "column": 110
-        },
-        {
-          "file": "shell/AppLayout.tsx",
-          "line": 249,
-          "column": 21
         }
       ]
     },
@@ -1781,18 +1742,6 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 233,
           "column": 26
-        }
-      ]
-    },
-    "3da0bf1610ff5db5": {
-      "source": "推荐内容",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shell/ads/AdMenu.tsx",
-          "line": 62,
-          "column": 56
         }
       ]
     },
@@ -2212,23 +2161,6 @@
         }
       ]
     },
-    "4d0680f9efaef147": {
-      "source": "未读",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shell/ads/AdMenu.tsx",
-          "line": 72,
-          "column": 99
-        },
-        {
-          "file": "shell/AppLayout.tsx",
-          "line": 203,
-          "column": 67
-        }
-      ]
-    },
     "4d99c976beb8827e": {
       "source": "可用",
       "kind": "text",
@@ -2364,7 +2296,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 223,
+          "line": 61,
           "column": 51
         }
       ]
@@ -2431,18 +2363,6 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 235,
           "column": 47
-        }
-      ]
-    },
-    "550eddc3c7fefa99": {
-      "source": "推广",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shell/ads/FloatingAd.tsx",
-          "line": 63,
-          "column": 48
         }
       ]
     },
@@ -2653,20 +2573,6 @@
         }
       ]
     },
-    "5d59857bf039cac9": {
-      "source": "Cursor 助手 v{version}",
-      "kind": "template",
-      "placeholders": [
-        "version"
-      ],
-      "refs": [
-        {
-          "file": "shell/AppHeader.tsx",
-          "line": 34,
-          "column": 18
-        }
-      ]
-    },
     "5f8d556a9c47da3c": {
       "source": "已关闭开机启动",
       "kind": "text",
@@ -2676,18 +2582,6 @@
           "file": "features/settings/AppLifecycleSettingsCard.tsx",
           "line": 59,
           "column": 40
-        }
-      ]
-    },
-    "5f9acfb945229062": {
-      "source": "你确认不想再看到此广告吗？",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shell/AppLayout.tsx",
-          "line": 253,
-          "column": 11
         }
       ]
     },
@@ -2870,7 +2764,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 595,
+          "line": 584,
           "column": 43
         }
       ]
@@ -3021,7 +2915,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 79,
+          "line": 36,
           "column": 47
         }
       ]
@@ -3221,7 +3115,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 585,
+          "line": 574,
           "column": 43
         }
       ]
@@ -3281,7 +3175,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 580,
+          "line": 569,
           "column": 43
         }
       ]
@@ -3435,7 +3329,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 590,
+          "line": 579,
           "column": 43
         }
       ]
@@ -3447,7 +3341,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 510,
+          "line": 509,
           "column": 21
         }
       ]
@@ -3680,7 +3574,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 75,
+          "line": 32,
           "column": 29
         }
       ]
@@ -3711,18 +3605,6 @@
           "file": "features/calls/CallTable.tsx",
           "line": 58,
           "column": 15
-        }
-      ]
-    },
-    "8df48894086d6fbd": {
-      "source": "原因（可选）",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shell/AppLayout.tsx",
-          "line": 255,
-          "column": 16
         }
       ]
     },
@@ -3795,7 +3677,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 74,
+          "line": 31,
           "column": 39
         }
       ]
@@ -3862,7 +3744,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 223,
+          "line": 61,
           "column": 62
         }
       ]
@@ -3996,18 +3878,6 @@
           "file": "features/plugins/PluginResourcePanels.tsx",
           "line": 419,
           "column": 111
-        }
-      ]
-    },
-    "9b1b7ed518ee401d": {
-      "source": "将在系统浏览器中打开使用教程，是否继续？",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shell/AppLayout.tsx",
-          "line": 242,
-          "column": 11
         }
       ]
     },
@@ -4365,6 +4235,20 @@
         }
       ]
     },
+    "a3548a47507620aa": {
+      "source": "Cursor Way 助手 v{version}",
+      "kind": "template",
+      "placeholders": [
+        "version"
+      ],
+      "refs": [
+        {
+          "file": "shell/AppHeader.tsx",
+          "line": 34,
+          "column": 18
+        }
+      ]
+    },
     "a363743025795ec7": {
       "source": "我已初始化，刷新",
       "kind": "text",
@@ -4424,18 +4308,6 @@
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 114,
           "column": 15
-        }
-      ]
-    },
-    "a5fb6189a8ad011d": {
-      "source": "打开教程",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shell/AppLayout.tsx",
-          "line": 238,
-          "column": 21
         }
       ]
     },
@@ -4708,12 +4580,12 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 269,
+          "line": 73,
           "column": 64
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 269,
+          "line": 73,
           "column": 125
         }
       ]
@@ -4975,18 +4847,6 @@
         }
       ]
     },
-    "b8c9b486c83b5778": {
-      "source": "不再显示广告",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shell/ads/AdMenu.tsx",
-          "line": 88,
-          "column": 24
-        }
-      ]
-    },
     "b9670c85a4ab939e": {
       "source": "路由",
       "kind": "text",
@@ -5120,18 +4980,6 @@
         }
       ]
     },
-    "bda62ce1d5e4ace9": {
-      "source": "可以告诉我们原因",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shell/AppLayout.tsx",
-          "line": 260,
-          "column": 24
-        }
-      ]
-    },
     "bda74b5674b6a57d": {
       "source": "初始化插件",
       "kind": "text",
@@ -5222,6 +5070,18 @@
           "file": "shared/ui/Pagination.tsx",
           "line": 22,
           "column": 159
+        }
+      ]
+    },
+    "c28340343da6cad0": {
+      "source": "登录系统后自动启动 Cursor Way。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/AppLifecycleSettingsCard.tsx",
+          "line": 116,
+          "column": 17
         }
       ]
     },
@@ -5526,18 +5386,6 @@
         }
       ]
     },
-    "d34335433395cd3a": {
-      "source": "登录系统后自动启动 Cursor BYOK。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/settings/AppLifecycleSettingsCard.tsx",
-          "line": 116,
-          "column": 17
-        }
-      ]
-    },
     "d3716cc5a2f5a810": {
       "source": "服务器地址",
       "kind": "text",
@@ -5723,7 +5571,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 189,
+          "line": 41,
           "column": 54
         }
       ]
@@ -5942,7 +5790,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 77,
+          "line": 34,
           "column": 29
         }
       ]
@@ -6023,18 +5871,6 @@
           "file": "features/models/CursorModelTestResult.tsx",
           "line": 34,
           "column": 7
-        }
-      ]
-    },
-    "e1295adecbb77755": {
-      "source": "关闭广告",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shell/ads/FloatingAd.tsx",
-          "line": 64,
-          "column": 66
         }
       ]
     },
@@ -6617,7 +6453,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 78,
+          "line": 35,
           "column": 46
         }
       ]
@@ -6917,18 +6753,6 @@
           "file": "features/home/HomePage.tsx",
           "line": 201,
           "column": 25
-        }
-      ]
-    },
-    "fec45092945f8790": {
-      "source": "使用教程",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "shell/AppLayout.tsx",
-          "line": 80,
-          "column": 48
         }
       ]
     },

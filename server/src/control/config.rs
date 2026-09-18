@@ -82,7 +82,7 @@ pub async fn import(
     let path = normalize_path(&input.path)?;
     let bytes = read_file(&path)?;
     let transfer: ConfigTransfer = serde_yaml::from_slice(&bytes)
-        .map_err(|error| Error::Config(format!("invalid Cursor BYOK configuration: {error}")))?;
+        .map_err(|error| Error::Config(format!("invalid Cursor Way configuration: {error}")))?;
     if transfer.version != CONFIG_VERSION {
         return Err(Error::Config(format!(
             "unsupported configuration version: {}",

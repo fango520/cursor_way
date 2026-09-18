@@ -70,7 +70,6 @@ impl App {
             plugin_runtime,
             plugins,
             clients.clone(),
-            config.app_version.clone(),
             license,
         )?;
         let harness = control.cursor_harness().clone();

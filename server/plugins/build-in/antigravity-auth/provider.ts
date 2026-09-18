@@ -6,9 +6,9 @@ import type {
   ProviderOutput,
   ProviderResult,
   ProviderSupport,
-} from "cursor-byok:provider";
-import type { JsonValue, PluginContext } from "cursor-byok:plugin";
-import { HttpError } from "cursor-byok:protocol/openai-chat";
+} from "cursor-way:provider";
+import type { JsonValue, PluginContext } from "cursor-way:plugin";
+import { HttpError } from "cursor-way:protocol/openai-chat";
 import {
   ANTIGRAVITY_CLIENT_HEADERS,
   ANTIGRAVITY_ENDPOINTS,

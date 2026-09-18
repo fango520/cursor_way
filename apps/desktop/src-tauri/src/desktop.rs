@@ -85,7 +85,7 @@ fn open_terminal_with_command(command: String) -> tauri::Result<()> {
 #[tauri::command]
 fn pick_config_file_open() -> Option<String> {
     rfd::FileDialog::new()
-        .add_filter("Cursor BYOK configuration", &["yaml", "yml"])
+        .add_filter("Cursor Way configuration", &["yaml", "yml"])
         .pick_file()
         .map(|path| path.display().to_string())
 }
@@ -93,8 +93,8 @@ fn pick_config_file_open() -> Option<String> {
 #[tauri::command]
 fn pick_config_file_save() -> Option<String> {
     rfd::FileDialog::new()
-        .add_filter("Cursor BYOK configuration", &["yaml", "yml"])
-        .set_file_name("cursor-byok-config.yaml")
+        .add_filter("Cursor Way configuration", &["yaml", "yml"])
+        .set_file_name("cursor-way-config.yaml")
         .save_file()
         .map(|path| path.display().to_string())
 }
@@ -141,7 +141,7 @@ fn create_main_window(
         .parse()
         .expect("local frontend URL");
     let builder = WebviewWindowBuilder::new(app, MAIN_WINDOW_LABEL, WebviewUrl::External(url))
-        .title("Cursor BYOK")
+        .title("Cursor Way")
         .inner_size(820.0, 558.0)
         .min_inner_size(820.0, 558.0)
         .center()

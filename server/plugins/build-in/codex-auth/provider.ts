@@ -3,9 +3,9 @@ import type {
   ProviderOutput,
   ProviderResult,
   ProviderSupport,
-} from "cursor-byok:provider";
-import type { PluginContext } from "cursor-byok:plugin";
-import { HttpError, streamOpenAiResponses } from "cursor-byok:protocol/openai-responses";
+} from "cursor-way:provider";
+import type { PluginContext } from "cursor-way:plugin";
+import { HttpError, streamOpenAiResponses } from "cursor-way:protocol/openai-responses";
 import { codexModels, reasoningEfforts } from "./models.ts";
 import {
   type AccountData,

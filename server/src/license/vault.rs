@@ -11,14 +11,14 @@ pub fn protect(value: &[u8]) -> Result<String> {
 
     let size = u32::try_from(value.len())
         .map_err(|_| Error::Config("license secret is too large".into()))?;
-    let mut input = CRYPT_INTEGER_BLOB {
+    let input = CRYPT_INTEGER_BLOB {
         cbData: size,
         pbData: value.as_ptr().cast_mut(),
     };
     let mut output = CRYPT_INTEGER_BLOB::default();
     let protected = unsafe {
         CryptProtectData(
-            &mut input,
+            &input,
             std::ptr::null(),
             std::ptr::null(),
             std::ptr::null(),
@@ -50,14 +50,14 @@ pub fn unprotect(value: &str) -> Result<Vec<u8>> {
         .map_err(|_| Error::Config("stored license secret is invalid".into()))?;
     let size = u32::try_from(bytes.len())
         .map_err(|_| Error::Config("stored license secret is too large".into()))?;
-    let mut input = CRYPT_INTEGER_BLOB {
+    let input = CRYPT_INTEGER_BLOB {
         cbData: size,
         pbData: bytes.as_mut_ptr(),
     };
     let mut output = CRYPT_INTEGER_BLOB::default();
     let unprotected = unsafe {
         CryptUnprotectData(
-            &mut input,
+            &input,
             std::ptr::null_mut(),
             std::ptr::null(),
             std::ptr::null(),

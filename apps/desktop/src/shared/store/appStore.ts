@@ -27,7 +27,7 @@ export type AppSnapshot = {
 };
 
 const savedTheme = (): ThemeId => {
-  const saved = localStorage.getItem("cursor-byok.theme");
+  const saved = localStorage.getItem("cursor-way.theme");
   return isThemeId(saved) ? saved : "default-dark";
 };
 
@@ -302,7 +302,7 @@ export const appStore = {
     }
   },
   selectTheme(theme: ThemeId) {
-    localStorage.setItem("cursor-byok.theme", theme);
+    localStorage.setItem("cursor-way.theme", theme);
     applyTheme(theme);
     update({ theme });
   },

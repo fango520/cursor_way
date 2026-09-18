@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Cursor BYOK",
+  "productName": "Cursor Way",
   "version": "2.0.1",
-  "identifier": "dev.cursorbyok.desktop",
+  "identifier": "dev.cursorway.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",

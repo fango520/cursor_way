@@ -18,7 +18,10 @@ const PRICING_SETTINGS_KEY: &str = "token_pricing";
 pub const DEFAULT_COMMIT_PROMPT_ZH_CN: &str = include_str!("../../prompt/cursor/commit/zh-CN.md");
 pub const DEFAULT_COMMIT_PROMPT_EN_US: &str = include_str!("../../prompt/cursor/commit/en-US.md");
 
-pub const PUBLIC_TAB_SERVICE_URL: &str = "https://tab.leokun.cn";
+/// Optional public TAB endpoint supplied by the distributor at build/runtime.
+/// An empty value keeps the public mode available without contacting an
+/// upstream author's hosted service.
+pub const PUBLIC_TAB_SERVICE_URL: &str = "";
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 pub struct PortSettings {
@@ -98,7 +101,7 @@ fn default_true() -> bool {
 impl TabSettings {
     pub fn service_url(&self) -> Option<&str> {
         match self.mode {
-            TabMode::Public => Some(PUBLIC_TAB_SERVICE_URL),
+            TabMode::Public => (!PUBLIC_TAB_SERVICE_URL.is_empty()).then_some(PUBLIC_TAB_SERVICE_URL),
             TabMode::Direct => None,
             TabMode::Custom => Some(&self.address),
         }

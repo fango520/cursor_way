@@ -1,0 +1,64 @@
+@use "../../styles/typography" as type;
+
+.panel {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.selector {
+  display: grid;
+  gap: 5px;
+}
+
+.label {
+  color: var(--vscode-foreground);
+  font-size: type.$font-size-xs;
+  font-weight: 600;
+}
+
+.selectedModel {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  color: var(--vscode-foreground);
+  font-size: type.$font-size-xs;
+
+  span,
+  small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  small {
+    flex: 0 1 auto;
+    color: var(--vscode-descriptionForeground);
+    font-size: type.$font-size-2xs;
+  }
+}
+
+.statusLine {
+  min-height: 18px;
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-2xs;
+}
+
+.result {
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 2px;
+}
+
+.empty {
+  padding: 16px 8px;
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-xs;
+  text-align: center;
+}

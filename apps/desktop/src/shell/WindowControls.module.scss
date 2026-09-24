@@ -32,5 +32,11 @@
 }
 
 .close:hover {
-  color: var(--vscode-foreground);
+  color: #ffffff;
+  background: #e81123;
+}
+
+.close:active {
+  color: #ffffff;
+  background: #c4101f;
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import appIcon from "../../src-tauri/icons/32x32.png";
+import appLogo from "../assets/appicon.jpg";
 import { currentAppVersion } from "../shared/native/appLifecycle";
 import type { DesktopPlatform } from "../shared/native/platform";
 import { WindowControls } from "./WindowControls";
@@ -31,7 +32,7 @@ export function AppHeader({ platform, nativeDesktop, compactHome }: AppHeaderPro
       {showMacTrafficLights && <MacTrafficLights />}
       {showNativeUi && <>
         <div className={styles.identity} aria-label="Cursor Way">
-          <img src={appIcon} alt="" />
+          <img src={appLogo || appIcon} alt="" />
           <span>Cursor Way v{version}</span>
         </div>
         <WindowControls allowMaximize={!compactHome} />

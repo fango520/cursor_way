@@ -126,6 +126,27 @@ impl PluginDataStore {
         }
     }
 
+    pub async fn clear_all(&self) -> Result<()> {
+        let root = self.root.clone();
+        tokio::task::spawn_blocking(move || {
+            match std::fs::remove_dir_all(&root) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => {
+                    return Err(Error::Config(format!(
+                        "plugin data cleanup failed at {}: {error}",
+                        root.display()
+                    )))
+                }
+            }
+            std::fs::create_dir_all(&root)?;
+            set_directory_permissions(&root)?;
+            Ok(())
+        })
+        .await
+        .expect("plugin data cleanup task panicked")
+    }
+
     fn path(&self, plugin_id: &str, key: &str) -> Result<PathBuf> {
         validate_component(plugin_id, "plugin id")?;
         validate_component(key, "plugin data key")?;

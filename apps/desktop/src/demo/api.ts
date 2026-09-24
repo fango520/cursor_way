@@ -1,6 +1,7 @@
 import type {
   CallDetail,
   CursorHarnessStatus,
+  LicenseStatus,
   LlmCall,
   Model,
   Overview,
@@ -96,8 +97,50 @@ let proxySettings: ProxySettings = {
 let tabSettings: TabSettings = { mode: "public", address: "" };
 let storage: StatisticsStorage = { bytes: 26_004_480, call_count: calls.length, trace_count: calls.length };
 
+let currentLicense: LicenseStatus = {
+  status: "inactive",
+  activated: false,
+  license_code_masked: "",
+  access_token_expires_at: null,
+  refresh_token_expires_at: null,
+  synced_at_ms: null,
+  poll_interval_seconds: 60,
+  data: {
+    announcement: "欢迎使用 Cursor Way 2.0.1！系统运行稳定。",
+    notice_title: "版本 2.0.1 上线公告",
+    after_sale_detail: "售后支持微信 / Telegram 客服",
+    help_url: "https://cursor-way.example/help",
+    purchase_url: "https://cursor-way.example/shop",
+    total_amount: 100,
+    used_amount: 12.5,
+    remaining_amount: 87.5,
+    usage_percent: 12.5,
+    model_groups: [{ group_name: "默认分组", model_count: 5 }],
+  },
+};
+const DEFAULT_LICENSE_SERVER_IP = "165.154.68.243";
+const DEFAULT_MODEL_SERVER_IP = "198.44.55.194";
+let demoHosts = { supported: true, active: false, license_server_ip: DEFAULT_LICENSE_SERVER_IP, model_server_ip: DEFAULT_MODEL_SERVER_IP, path: "C:\\Windows\\System32\\drivers\\etc\\hosts" };
+
 export function installDemoApi() {
   const nativeFetch = window.fetch.bind(window);
+
+  (window as unknown as { __demoHarness: unknown }).__demoHarness = {
+    setLicense: (patch: Partial<LicenseStatus>) => {
+      currentLicense = { ...currentLicense, ...patch };
+      return currentLicense;
+    },
+    getLicense: () => currentLicense,
+    setHarness: (patch: Partial<CursorHarnessStatus>) => {
+      harnessStatus = { ...harnessStatus, ...patch };
+      return harnessStatus;
+    },
+    getHarness: () => harnessStatus,
+    setModels: (next: Model[]) => {
+      models.length = 0;
+      models.push(...next);
+    },
+  };
 
   window.fetch = async (input, init) => {
     const requestUrl = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
@@ -107,6 +150,54 @@ export function installDemoApi() {
     const path = url.pathname.slice(API_ROOT.length) || "/";
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
     const body = await readBody(input, init);
+
+    if (path === "/license" && method === "GET") return json(currentLicense);
+    if (path === "/license/activate" && method === "POST") {
+      const code = String((body as { code?: string } | null)?.code ?? "").trim();
+      if (!code || code === "INVALID_KEY" || code.toLowerCase().includes("error")) {
+        return json({ message: "激活码无效或已过期" }, 400);
+      }
+      currentLicense = {
+        ...currentLicense,
+        status: "active",
+        activated: true,
+        license_code_masked: code.length > 8 ? `${code.slice(0, 4)}****${code.slice(-4)}` : code,
+        access_token_expires_at: "2026-10-01 12:00:00",
+        synced_at_ms: Date.now(),
+      };
+      return json(currentLicense);
+    }
+    if (path === "/license/sync" && method === "POST") {
+      currentLicense = {
+        ...currentLicense,
+        synced_at_ms: Date.now(),
+      };
+      return json(currentLicense);
+    }
+    if (path === "/license/logout" && method === "POST") {
+      currentLicense = {
+        ...currentLicense,
+        status: "inactive",
+        activated: false,
+        license_code_masked: "",
+        access_token_expires_at: null,
+      };
+      return json(currentLicense);
+    }
+    if (path === "/license/unbind" && method === "POST") {
+      const code = String((body as { code?: string } | null)?.code ?? "").trim();
+      if (!code || code === "WRONG_CODE") {
+        return json({ message: "解绑失败：激活码不正确" }, 400);
+      }
+      currentLicense = {
+        ...currentLicense,
+        status: "inactive",
+        activated: false,
+        license_code_masked: "",
+        access_token_expires_at: null,
+      };
+      return json(currentLicense);
+    }
 
     if (path === "/models" && method === "GET") return json(models);
     if (path === "/models" && method === "POST") return json(models);
@@ -168,6 +259,24 @@ export function installDemoApi() {
     }
     if (path === "/settings/desktop" && method === "GET") return json({ silent_start: false, show_dock_icon: true });
     if (path === "/settings/desktop") return json(body);
+    if (path === "/plugins/runtime/reset" && method === "POST") {
+      return json({ state: "initializing", version: "", target: "demo", phase: "checking", downloaded_bytes: 0, total_bytes: null, error: null });
+    }
+    if (path === "/desktop/hosts" && method === "GET") return json(demoHosts);
+    if (path === "/desktop/hosts/force" && method === "POST") {
+      const hostsBody = body as { license_server_ip?: string; model_server_ip?: string } | null;
+      demoHosts = {
+        ...demoHosts,
+        active: true,
+        license_server_ip: String(hostsBody?.license_server_ip || DEFAULT_LICENSE_SERVER_IP),
+        model_server_ip: String(hostsBody?.model_server_ip || DEFAULT_MODEL_SERVER_IP),
+      };
+      return json(demoHosts);
+    }
+    if (path === "/desktop/hosts/restore" && method === "POST") {
+      demoHosts = { ...demoHosts, active: false };
+      return json(demoHosts);
+    }
     if (path === "/desktop/open-external-url") {
       const target = (body as { url?: string } | null)?.url;
       if (target) {

@@ -87,10 +87,7 @@ impl CaManager {
                     path
                 )
             }),
-            "windows" => Some(format!(
-                "certutil -addstore -f Root \"{}\"",
-                self.cert_path().display()
-            )),
+            "windows" => Some(windows_install_command(&self.cert_path())),
             "linux" => {
                 let anchor = linux_anchor_file();
                 Some(format!(
@@ -235,5 +232,31 @@ fn linux_refresh_command() -> &'static str {
     match linux_anchor_file().parent().and_then(|dir| dir.to_str()) {
         Some("/usr/local/share/ca-certificates") => "update-ca-certificates",
         _ => "update-ca-trust extract",
+    }
+}
+
+fn windows_install_command(cert_path: &std::path::Path) -> String {
+    let path = cert_path.to_string_lossy().replace('\'', "''");
+    format!(
+        "$certificatePath = '{path}'; if (-not (Test-Path -LiteralPath $certificatePath -PathType Leaf)) {{ throw \"CA certificate not found: $certificatePath\" }}; $certificateArgument = '\"' + $certificatePath + '\"'; $process = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\\certutil.exe') -ArgumentList @('-addstore', '-f', 'Root', $certificateArgument) -Verb RunAs -Wait -PassThru; if ($process.ExitCode -ne 0) {{ throw \"certutil failed with exit code $($process.ExitCode)\" }}; Write-Host 'CA certificate installed successfully.'; Read-Host 'Press Enter to close this window' | Out-Null"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::windows_install_command;
+    use std::path::Path;
+
+    #[test]
+    fn windows_ca_install_command_preserves_paths_with_spaces_and_apostrophes() {
+        let command = windows_install_command(Path::new(
+            r"C:\Users\O'Brien\Cursor Way\.cursor-way-v3\ca\ca.crt",
+        ));
+
+        assert!(command.contains(
+            "$certificatePath = 'C:\\Users\\O''Brien\\Cursor Way\\.cursor-way-v3\\ca\\ca.crt'"
+        ));
+        assert!(command.contains("-Verb RunAs -Wait -PassThru"));
+        assert!(command.contains("$certificateArgument = '\"' + $certificatePath + '\"'"));
     }
 }

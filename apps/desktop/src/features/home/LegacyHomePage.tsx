@@ -1,7 +1,6 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
 import { exit } from "@tauri-apps/plugin-process";
-import { api, type LicenseStatus } from "../../shared/api";
+import { api, type HostsStatus, type LicenseStatus, type LicenseUsageRecord, type LicenseUsageSummary, type PluginRuntimePhase } from "../../shared/api";
 import { currentAppVersion } from "../../shared/native/appLifecycle";
 import { appStore, useAppStore } from "../../shared/store/appStore";
 import { PageLayout } from "../../shell/layout/PageLayout";
@@ -11,18 +10,58 @@ import { Icon } from "../../shared/ui/Icon";
 import { Modal } from "../../shared/ui/Modal";
 import { useMessage } from "../../shared/ui/message";
 import {
+  accountOutlineIcon,
+  activityIcon,
+  bellOutlineIcon,
+  boxesIcon,
+  bookOpenIcon,
   checkIcon,
-  flatColorAreaChartIcon,
-  flatColorDataConfigurationIcon,
-  flatColorSettingsIcon,
+  chevronRightIcon,
+  cogOutlineIcon,
+  contentCopyIcon,
+  historyMdiIcon,
   informationOutlineIcon,
-  refreshIcon,
-  settingsIcon,
+  keyOutlineIcon,
+  layersTripleOutlineIcon,
+  lightningBoltOutlineIcon,
+  lockOutlineIcon,
+  mdiShieldCheckIcon,
+  powerMdiIcon,
+  providerIcon,
+  refreshCwIcon,
+  shieldKeyOutlineIcon,
+  triangleAlertIcon,
+  unlinkIcon,
 } from "../../shared/ui/icons";
 import styles from "./LegacyHomePage.module.scss";
+import { DiagnosticsPanel } from "../settings/DiagnosticsPanel";
+import { CursorModelTestPanel } from "../models/CursorModelTestPanel";
 
-type DialogKind = "announcement" | "after-sales" | "legal" | "settings" | null;
+type DialogKind = "announcement" | "after-sales" | "legal" | "settings" | "usage" | "network" | "model-test" | "hosts" | "ca" | null;
 type LegalKey = "agreement" | "privacy";
+
+type UsageRecordView = {
+  createdAt: string;
+  kind: string;
+  status: string;
+  requestId: string;
+  modelCallId: string;
+  conversationId: string;
+  runtimeModelId: string;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  totalTokens: number;
+  totalCost: number;
+  durationMs: number;
+  usagePresent: boolean;
+};
+
+type ResetLogEntry = {
+  level: "info" | "success" | "error";
+  text: string;
+};
 
 const CODE_HISTORY_KEY = "cursor-way:license-code-history:v1";
 const ANNOUNCEMENT_DAY_KEY = "cursor-way:announcement-last-shown-date:v1";
@@ -52,6 +91,17 @@ function dataText(source: unknown, ...keys: string[]): string {
     return "";
   };
   return visit(source);
+}
+
+function dataUrl(source: unknown, ...keys: string[]): string {
+  const value = dataText(source, ...keys);
+  if (!value) return "";
+  try {
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.toString() : "";
+  } catch {
+    return "";
+  }
 }
 
 function dataNumber(source: unknown, ...keys: string[]): number | null {
@@ -129,12 +179,167 @@ function maskCode(code: string) {
   return `${value.slice(0, 4)}****${value.slice(-4)}`;
 }
 
-function statusText(license: LicenseStatus) {
-  if (license.status === "quota_exceeded") return t("额度已用完");
-  if (license.activated) return t("已激活");
-  if (license.status === "expired") return t("已过期");
-  if (license.status && license.status !== "inactive") return t("授权失效");
-  return t("未授权");
+function licenseErrorMessage(cause: unknown) {
+  const value = cause instanceof Error ? cause.message : String(cause);
+  return value.replace(/^(?:provider|configuration|protocol) error:\s*/i, "");
+}
+
+function isLicenseOccupiedError(value: string) {
+  const normalized = value.toLowerCase();
+  return normalized.includes("占用")
+    || normalized.includes("已绑定")
+    || normalized.includes("被绑定")
+    || normalized.includes("already bound")
+    || normalized.includes("occupied")
+    || normalized.includes("device already");
+}
+
+function waitForUi(milliseconds: number) {
+  return new Promise<void>((resolve) => window.setTimeout(resolve, milliseconds));
+}
+
+function pluginRuntimePhaseLabel(phase: PluginRuntimePhase | null) {
+  switch (phase) {
+    case "checking": return t("检查运行时");
+    case "downloading": return t("下载运行时");
+    case "verifying": return t("校验运行时");
+    case "installing": return t("安装运行时");
+    case "validating": return t("验证运行时");
+    default: return t("准备运行时");
+  }
+}
+
+function usageText(record: LicenseUsageRecord, ...keys: (keyof LicenseUsageRecord)[]) {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return "";
+}
+
+function usageNumber(record: LicenseUsageRecord, ...keys: (keyof LicenseUsageRecord)[]) {
+  for (const key of keys) {
+    const value = record[key];
+    const number = typeof value === "number" ? value : typeof value === "string" ? Number(value) : Number.NaN;
+    if (Number.isFinite(number)) return Math.max(0, number);
+  }
+  return 0;
+}
+
+function usageBoolean(record: LicenseUsageRecord, ...keys: (keyof LicenseUsageRecord)[]) {
+  for (const key of keys) {
+    const value = record[key];
+    if (typeof value === "boolean") return value;
+    if (typeof value === "number") return value !== 0;
+    if (typeof value === "string") return /^(?:1|true)$/i.test(value.trim());
+  }
+  return false;
+}
+
+function normalizeUsageRecord(record: LicenseUsageRecord): UsageRecordView {
+  const inputTokens = usageNumber(record, "input_tokens", "inputTokens");
+  const outputTokens = usageNumber(record, "output_tokens", "outputTokens");
+  const cacheReadTokens = usageNumber(record, "cache_read_tokens", "cacheReadTokens");
+  const cacheWriteTokens = usageNumber(record, "cache_write_tokens", "cacheWriteTokens");
+  return {
+    createdAt: usageText(record, "created_at", "createdAt"),
+    kind: usageText(record, "kind"),
+    status: usageText(record, "status"),
+    requestId: usageText(record, "request_id", "requestId"),
+    modelCallId: usageText(record, "model_call_id", "modelCallId"),
+    conversationId: usageText(record, "conversation_id", "conversationId"),
+    runtimeModelId: usageText(record, "runtime_model_id", "runtimeModelId"),
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+    totalTokens: usageNumber(record, "total_tokens", "totalTokens") || inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens,
+    totalCost: usageNumber(record, "total_cost", "totalCost"),
+    durationMs: usageNumber(record, "duration_ms", "durationMs"),
+    usagePresent: usageBoolean(record, "usage_present", "usagePresent"),
+  };
+}
+
+function formatUsageTime(value: string) {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function formatUsageKind(value: string) {
+  return value === "turn_finalized" ? t("回合") : t("请求");
+}
+
+function formatUsageStatus(record: UsageRecordView) {
+  switch (record.status.toLowerCase()) {
+    case "completed": return t("完成");
+    case "canceled": return t("已取消");
+    case "failed": return t("失败");
+    case "provider_error": return t("错误");
+    default: return record.status || (record.usagePresent ? t("完成") : t("无用量"));
+  }
+}
+
+function isExpiringSoon(license: LicenseStatus, expiresText: string): boolean {
+  if (!license.activated) return false;
+  const raw = expiresText !== "-" ? expiresText : (license.access_token_expires_at || "");
+  if (!raw) return false;
+  const target = Date.parse(raw);
+  if (Number.isNaN(target)) return false;
+  const diffHours = (target - Date.now()) / (1000 * 60 * 60);
+  return diffHours > 0 && diffHours <= 72;
+}
+
+function getLicenseBadge(license: LicenseStatus, isBusy: boolean, expiringSoon: boolean) {
+  if (isBusy) {
+    return {
+      text: t("同步中…"),
+      style: styles.syncing,
+      spinning: true,
+    };
+  }
+  if (license.status === "quota_exceeded") {
+    return {
+      text: t("额度已用完"),
+      style: styles.warning,
+      spinning: false,
+    };
+  }
+  if (license.status === "expired") {
+    return {
+      text: t("已过期"),
+      style: styles.expired,
+      spinning: false,
+    };
+  }
+  if (license.activated) {
+    if (expiringSoon) {
+      return {
+        text: t("即将到期"),
+        style: styles.warning,
+        spinning: false,
+      };
+    }
+    return {
+      text: t("已激活"),
+      style: styles.active,
+      spinning: false,
+    };
+  }
+  if (license.status && license.status !== "inactive") {
+    return {
+      text: t("授权失效"),
+      style: styles.expired,
+      spinning: false,
+    };
+  }
+  return {
+    text: t("未激活"),
+    style: styles.inactive,
+    spinning: false,
+  };
 }
 
 function legalDocument(key: LegalKey) {
@@ -163,8 +368,9 @@ function legalDocument(key: LegalKey) {
 }
 
 export function LegacyHomePage() {
-  const { license, overview, cursorHarness, cursorBusy } = useAppStore();
-  const navigate = useNavigate();
+  const { license, cursorHarness, cursorBusy, models } = useAppStore();
+  const quotaExceeded = license.status === "quota_exceeded";
+  const authorized = license.activated || quotaExceeded;
   const message = useMessage();
   const [code, setCode] = useState("");
   const [history, setHistory] = useState(readCodeHistory);
@@ -174,9 +380,24 @@ export function LegacyHomePage() {
   const [legalKey, setLegalKey] = useState<LegalKey>("agreement");
   const [unbindOpen, setUnbindOpen] = useState(false);
   const [unbindCode, setUnbindCode] = useState("");
+  const [usageRecords, setUsageRecords] = useState<UsageRecordView[]>([]);
+  const [usageTotal, setUsageTotal] = useState(0);
+  const [usagePage, setUsagePage] = useState(1);
+  const [usageSnapshotId, setUsageSnapshotId] = useState("");
+  const [usageLoading, setUsageLoading] = useState(false);
+  const [usageError, setUsageError] = useState("");
+  const [usageSummary, setUsageSummary] = useState<LicenseUsageSummary | null>(null);
   const [version, setVersion] = useState("2.0.1");
   const [agreementAccepted, setAgreementAccepted] = useState(hasAcceptedLegalAgreement);
   const [agreementChecked, setAgreementChecked] = useState(false);
+  const [pluginResetting, setPluginResetting] = useState(false);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [resetLogOpen, setResetLogOpen] = useState(false);
+  const [resetLog, setResetLog] = useState<ResetLogEntry[]>([]);
+  const [hostsStatus, setHostsStatus] = useState<HostsStatus | null>(null);
+  const [hostsBusy, setHostsBusy] = useState(false);
+  const [caCommand, setCaCommand] = useState<string | null>(null);
+  const codeFieldRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void appStore.refresh();
@@ -192,27 +413,65 @@ export function LegacyHomePage() {
     return () => window.clearInterval(timer);
   }, [license.activated, license.poll_interval_seconds]);
 
+  useEffect(() => {
+    if (!authorized) {
+      setUsageSummary(null);
+      return;
+    }
+    let cancelled = false;
+    setUsageSummary(null);
+    void api.licenseUsageRecords({ page: 1, page_size: 1 })
+      .then((result) => {
+        if (!cancelled) setUsageSummary(result.summary ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setUsageSummary(null);
+      });
+    return () => { cancelled = true; };
+  }, [authorized, license.synced_at_ms]);
+
+  useEffect(() => {
+    if (!historyOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (codeFieldRef.current && !codeFieldRef.current.contains(event.target as Node)) {
+        setHistoryOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [historyOpen]);
+
   const remoteData = license.data ?? {};
-  const active = license.activated;
-  const quotaExceeded = license.status === "quota_exceeded";
-  const authorized = active || quotaExceeded;
   const announcement = dataText(remoteData, "announcement", "content") || t("暂无公告");
   const announcementTitle = dataText(remoteData, "notice_title", "announcement_title", "title") || t("今日公告");
   const afterSales = dataText(remoteData, "after_sale_detail", "afterSales", "after_sale") || t("暂未配置售后联系方式");
+  const helpUrl = dataUrl(remoteData, "help_url");
+  const purchaseUrl = dataUrl(remoteData, "purchase_url");
+  const licenseServerIp = dataText(remoteData, "license_server_ip", "licenseServerIp", "server_ip", "serverIp", "host_ip", "hostIp");
+  const modelServerIp = dataText(remoteData, "model_server_ip", "modelServerIp", "model_host_ip", "modelHostIp");
   const expiresAt = dataText(remoteData, "expires_at", "expiresAt", "license_expires_at") || license.access_token_expires_at || "-";
   const serviceRunning = cursorHarness?.integration === "enabled" && cursorHarness.settings_applied;
   const licensedGroups = Array.isArray(remoteData.model_groups) ? remoteData.model_groups.length : 0;
   const configuredModels = licensedModelCount(remoteData) || cursorHarness?.configured_models || 0;
-  const totalTokens = overview.metrics.token_usage;
-  const cacheTotal = overview.metrics.cache_read_tokens + overview.metrics.cache_write_tokens;
-  const cacheRate = overview.metrics.prompt_tokens > 0 ? Math.min(100, cacheTotal / overview.metrics.prompt_tokens * 100) : null;
+  const summaryValue = (...keys: string[]) => dataNumber(usageSummary, ...keys);
+  const reportedCacheRate = summaryValue("cache_hit_rate", "cacheHitRate");
+  const cacheRate = reportedCacheRate === null
+    ? null
+    : Math.min(100, Math.max(0, reportedCacheRate <= 1 ? reportedCacheRate * 100 : reportedCacheRate));
+  const turnsTotal = summaryValue("turns_total", "turnsTotal", "provider_calls_total", "providerCallsTotal", "request_count", "requestCount");
+  const totalTokens = summaryValue("total_tokens", "totalTokens")
+    ?? ["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"]
+      .map((field) => summaryValue(field, field.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase()))
+        ?? 0)
+      .reduce((total, value) => total + value, 0);
   const totalAmount = dataNumber(remoteData, "total_amount", "totalAmount");
   const usedAmount = dataNumber(remoteData, "used_amount", "usedAmount");
-  const remainingAmount = dataNumber(remoteData, "remaining_amount", "remainingAmount");
   const reportedUsagePercent = dataNumber(remoteData, "usage_percent", "usagePercent");
-  const usagePercent = Math.min(100, Math.max(0, reportedUsagePercent ?? (totalAmount && usedAmount !== null ? usedAmount / totalAmount * 100 : 0)));
-  const document = legalDocument(legalKey);
+  const usagePercent = Math.min(100, Math.max(0, reportedUsagePercent ?? (totalAmount && usedAmount !== null ? (usedAmount / totalAmount) * 100 : 0)));
+  const legalDoc = legalDocument(legalKey);
   const dialogTitle = dialog === "announcement" ? announcementTitle : dialog === "after-sales" ? t("联系售后") : "";
+  const expiringSoon = isExpiringSoon(license, expiresAt);
+  const badge = getLicenseBadge(license, busy, expiringSoon);
 
   useEffect(() => {
     if (!agreementAccepted || !authorized || localStorage.getItem(ANNOUNCEMENT_DAY_KEY) === localDay()) return;
@@ -226,7 +485,12 @@ export function LegacyHomePage() {
     persistCodeHistory(next);
   };
 
-  const runLicense = async (action: () => Promise<LicenseStatus>, success: string, stopService = false) => {
+  const runLicense = async (
+    action: () => Promise<LicenseStatus>,
+    success: string,
+    stopService = false,
+    onError?: (error: string) => void,
+  ) => {
     setBusy(true);
     try {
       if (stopService && serviceRunning) {
@@ -237,11 +501,12 @@ export function LegacyHomePage() {
       }
       const next = await action();
       appStore.setLicense(next);
-      await appStore.refresh();
       message(success);
       return true;
     } catch (cause) {
-      message(cause instanceof Error ? cause.message : String(cause), { duration: 5_000 });
+      const error = licenseErrorMessage(cause);
+      if (onError) onError(error);
+      else message(error, { duration: 5_000 });
       return false;
     } finally {
       setBusy(false);
@@ -253,17 +518,40 @@ export function LegacyHomePage() {
     if (!value) { message(t("请输入激活码")); return; }
     rememberCode(value);
     setHistoryOpen(false);
-    if (await runLicense(() => api.activateLicense(value), t("激活成功"))) {
+    if (await runLicense(
+      () => api.activateLicense(value),
+      t("激活成功"),
+      false,
+      (error) => {
+        if (isLicenseOccupiedError(error)) {
+          message(t("激活码已被占用，请点击激活码旁边的小图标解绑后再激活。"), { duration: 7_000 });
+        } else {
+          message(error, { duration: 5_000 });
+        }
+      },
+    )) {
       setCode("");
+      if (appStore.getSnapshot().cursorHarness?.ca !== "ready") void openCaDialog(true);
+      void api.syncLicense()
+        .then((next) => {
+          appStore.setLicense(next);
+          return appStore.refresh();
+        })
+        .catch(() => undefined);
     }
   };
 
   const logout = async () => {
-    if (await runLicense(() => api.logoutLicense(), t("已退出授权"), true)) setCode("");
+    if (await runLicense(() => api.logoutLicense(), t("已退出授权"), true)) {
+      setCode("");
+      await appStore.refresh();
+    }
   };
 
   const sync = async () => {
-    await runLicense(() => api.syncLicense(), t("授权状态已同步"));
+    if (await runLicense(() => api.syncLicense(), t("授权状态已同步"))) {
+      await appStore.refresh();
+    }
   };
 
   const unbind = async () => {
@@ -272,16 +560,57 @@ export function LegacyHomePage() {
     if (await runLicense(() => api.unbindLicense(value), t("设备已解绑，请重新激活"), true)) {
       setUnbindCode("");
       setUnbindOpen(false);
+      await appStore.refresh();
     }
   };
 
-  const toggleService = async () => {
-    const next = await appStore.setCursorEnabled(!serviceRunning);
+  const loadUsageRecords = async (page: number, snapshotId: string) => {
+    setUsageLoading(true);
+    setUsageError("");
+    try {
+      const result = await api.licenseUsageRecords({ page, page_size: 10, snapshot_id: snapshotId || undefined });
+      setUsageRecords(result.items.map(normalizeUsageRecord));
+      setUsageTotal(Math.max(result.items.length, Number(result.total) || 0));
+      setUsagePage(Math.max(1, Number(result.page) || page));
+      setUsageSnapshotId(result.snapshot_id || snapshotId);
+    } catch (cause) {
+      setUsageError(licenseErrorMessage(cause));
+    } finally {
+      setUsageLoading(false);
+    }
+  };
+
+  const openUsageDetails = () => {
+    if (!authorized) {
+      message(t("请激活软件后查看使用详情"));
+      return;
+    }
+    setDialog("usage");
+    setUsageSnapshotId("");
+    void loadUsageRecords(1, "");
+  };
+
+  const startService = async () => {
+    if (cursorHarness?.ca !== "ready") {
+      await openCaDialog(true);
+      message(t("请先完成 CA 证书安装，再启动服务"), { duration: 5_000 });
+      return;
+    }
+    const next = await appStore.setCursorEnabled(true);
     if (!next) {
       message(appStore.getSnapshot().error || t("服务状态更新失败"), { duration: 5_000 });
       return;
     }
     message(next.settings_applied ? t("服务已启动") : t("服务已停止"));
+  };
+
+  const stopService = async () => {
+    const next = await appStore.setCursorEnabled(false);
+    if (!next) {
+      message(appStore.getSnapshot().error || t("服务状态更新失败"), { duration: 5_000 });
+      return;
+    }
+    message(t("服务已停止"));
   };
 
   const copyCode = async () => {
@@ -294,7 +623,150 @@ export function LegacyHomePage() {
     }
   };
 
-  const showContactMessage = (text: string) => message(text);
+  const openRemoteUrl = async (url: string, missingMessage: string) => {
+    if (!url) {
+      message(missingMessage);
+      return;
+    }
+    try {
+      await api.openExternalUrl(url);
+    } catch (cause) {
+      message(cause instanceof Error ? cause.message : String(cause), { duration: 5_000 });
+    }
+  };
+
+  const openPurchase = async () => {
+    if (!authorized) {
+      message(t("购买卡密请联系QQ官方群主"), { duration: 2_200 });
+      return;
+    }
+    await openRemoteUrl(purchaseUrl, t("未配置购买链接"));
+  };
+
+  const resetPlugins = async () => {
+    if (pluginResetting) return;
+    setResetConfirmOpen(false);
+    setResetLog([]);
+    setResetLogOpen(true);
+    setPluginResetting(true);
+    const appendLog = (level: ResetLogEntry["level"], text: string) => {
+      setResetLog((current) => [...current, { level, text }]);
+    };
+    appendLog("info", t("开始插件重置"));
+    await waitForUi(80);
+    appendLog("info", t("停止插件进程"));
+    await waitForUi(80);
+    appendLog("info", t("清理 OAuth 会话"));
+    await waitForUi(80);
+    appendLog("info", t("清空插件发现缓存"));
+    await waitForUi(80);
+    appendLog("info", t("清空插件状态和模型配置"));
+    await waitForUi(80);
+    appendLog("info", t("清理并重建运行时目录"));
+    const runtime = await appStore.resetPluginRuntime();
+    if (!runtime) {
+      const error = appStore.getSnapshot().error || t("插件重置失败");
+      appendLog("error", t("插件重置失败：{error}", { error }));
+      setPluginResetting(false);
+      message(error, { duration: 5_000 });
+      return;
+    }
+    appendLog("success", t("插件配置和运行时目录已清理"));
+    appendLog("info", t("重新初始化默认运行时"));
+
+    let latest = runtime;
+    let lastPhase: PluginRuntimePhase | null = null;
+    for (let attempt = 0; attempt < 60 && latest.state === "initializing"; attempt += 1) {
+      if (latest.phase && latest.phase !== lastPhase) {
+        lastPhase = latest.phase;
+        appendLog("info", t("插件运行时初始化中：{phase}", { phase: pluginRuntimePhaseLabel(latest.phase) }));
+      }
+      await waitForUi(500);
+      latest = await appStore.refreshPluginRuntime() || latest;
+    }
+    if (latest.state === "ready") {
+      appendLog("success", t("插件运行时已就绪"));
+      appendLog("success", t("插件重置完成"));
+      message(t("插件已重置，默认运行时加载完成"));
+    } else if (latest.state === "failed") {
+      const error = latest.error || t("插件运行时初始化失败");
+      appendLog("error", t("插件重置失败：{error}", { error }));
+      message(error, { duration: 5_000 });
+    } else {
+      appendLog("info", t("插件运行时状态：{state}", { state: latest.state }));
+      message(t("插件已重置，正在重新加载默认运行时"));
+    }
+    setPluginResetting(false);
+  };
+
+  const openHostsDialog = async () => {
+    setDialog("hosts");
+    setHostsBusy(true);
+    try {
+      setHostsStatus(await api.hostsStatus());
+    } catch (cause) {
+      message(cause instanceof Error ? cause.message : String(cause), { duration: 5_000 });
+    } finally {
+      setHostsBusy(false);
+    }
+  };
+
+  const updateHosts = async (mode: "force" | "restore") => {
+    setHostsBusy(true);
+    try {
+      const status = mode === "force"
+        ? await api.forceHosts({
+            licenseServerIp: licenseServerIp || hostsStatus?.license_server_ip || undefined,
+            modelServerIp: modelServerIp || hostsStatus?.model_server_ip || undefined,
+          })
+        : await api.restoreHosts();
+      setHostsStatus(status);
+      message(mode === "force" ? t("强制 HOST 已启用") : t("HOST 已还原"));
+    } catch (cause) {
+      message(cause instanceof Error ? cause.message : String(cause), { duration: 5_000 });
+    } finally {
+      setHostsBusy(false);
+    }
+  };
+
+  const openCaDialog = async (initialize = false) => {
+    setDialog("ca");
+    if (initialize) {
+      const status = await appStore.initializeCursorCa();
+      setCaCommand(status?.ca === "untrusted" ? status.ca_install_command : null);
+      return;
+    }
+    await appStore.refresh();
+    const status = appStore.getSnapshot().cursorHarness;
+    setCaCommand(status?.ca === "untrusted" ? status.ca_install_command : null);
+  };
+
+  const openCaTerminal = async () => {
+    const command = caCommand || appStore.getSnapshot().cursorHarness?.ca_install_command;
+    if (!command) {
+      await openCaDialog(true);
+      return;
+    }
+    try {
+      await api.openCursorCaInstallTerminal(command);
+      setCaCommand(command);
+      message(t("已打开终端，请完成证书安装后点击重新检测"), { duration: 5_000 });
+    } catch (cause) {
+      message(cause instanceof Error ? cause.message : String(cause), { duration: 5_000 });
+    }
+  };
+
+  const refreshCa = async () => {
+    await appStore.refresh();
+    const status = appStore.getSnapshot().cursorHarness;
+    if (status?.ca === "ready") {
+      setCaCommand(null);
+      message(t("CA 证书已安装并正常受信任"));
+      return;
+    }
+    setCaCommand(status?.ca === "untrusted" ? status.ca_install_command : null);
+    message(t("尚未检测到受信任的 CA 证书"), { duration: 5_000 });
+  };
 
   const acceptAgreement = () => {
     localStorage.setItem(LEGAL_AGREEMENT_KEY, JSON.stringify({ accepted: true, version: "v1", acceptedAt: new Date().toISOString() }));
@@ -306,102 +778,658 @@ export function LegacyHomePage() {
     else window.close();
   };
 
-  const settingsItems = [
-    { title: t("模型配置"), description: t("管理本地模型和 Cursor 接管"), icon: flatColorDataConfigurationIcon, action: () => navigate("/harness/cursor") },
-    { title: t("系统设置"), description: t("网络检测、TAB、导入导出和高级设置"), icon: flatColorSettingsIcon, action: () => navigate("/settings") },
-    { title: t("使用说明"), description: t("查看用户协议、隐私政策和帮助文档"), icon: flatColorAreaChartIcon, action: () => { setDialog("legal"); setLegalKey("agreement"); } },
-  ];
+  const actionText = busy ? t("处理中…") : authorized ? t("退出") : t("激活");
 
-  const workbench = <div className={styles.page}>
+  const handleAction = async () => {
+    if (authorized) await logout();
+    else await activate();
+  };
+
+  const progressModifier = (quotaExceeded || usagePercent >= 95)
+    ? styles.progressDanger
+    : usagePercent >= 80
+    ? styles.progressWarning
+    : "";
+
+  const settingsItems = [
+    { title: t("模型测试"), description: t("选择模型并发送测试"), icon: boxesIcon, action: () => setDialog("model-test") },
+    { title: t("网络检测"), description: t("DNS、代理与服务器连通性"), icon: activityIcon, action: () => setDialog("network") },
+    { title: t("插件重置"), description: pluginResetting ? t("正在重新加载默认运行时") : t("清空插件配置并恢复首次安装状态"), icon: refreshCwIcon, action: () => setResetConfirmOpen(true), disabled: pluginResetting },
+    { title: t("强制 HOST"), description: t("DNS 异常时强制连接服务器"), icon: providerIcon, action: () => void openHostsDialog() },
+    { title: t("CA 证书"), description: t("检测并安装本地代理所需的系统证书"), icon: shieldKeyOutlineIcon, action: () => void openCaDialog() },
+    { title: t("用户协议和隐私政策"), description: t("查看使用条款与隐私说明"), icon: bookOpenIcon, action: () => { setLegalKey("agreement"); setDialog("legal"); } },
+  ];
+  const caState = cursorHarness?.ca ?? "missing";
+  const caStateLabel = caState === "ready"
+    ? t("已安装并正常")
+    : caState === "untrusted"
+    ? t("证书已生成，尚未受信任")
+    : caState === "invalid"
+    ? t("证书文件异常")
+    : t("尚未初始化");
+  const caActionLabel = caState === "ready"
+    ? t("重新检测")
+    : caState === "untrusted"
+    ? t("安装证书")
+    : t("初始化证书");
+  const usageTotalPages = Math.max(1, Math.ceil(usageTotal / 10));
+  const usageRange = usageTotal === 0
+    ? "0 / 0"
+    : `${(usagePage - 1) * 10 + 1}-${Math.min(usageTotal, usagePage * 10)} / ${usageTotal}`;
+
+  const workbench = (
+    <div className={styles.page}>
       <section className={styles.card}>
         <header className={styles.sectionHeader}>
-          <div className={styles.sectionTitle}><span className={styles.purpleDot} /><span>{t("软件授权")}</span></div>
-          <button type="button" className={styles.iconButton} aria-label={t("查看今日公告")} title={t("今日公告")} onClick={() => setDialog("announcement")}><Icon icon={informationOutlineIcon} /></button>
-          <span className={[styles.status, active ? styles.active : quotaExceeded ? styles.warning : styles.inactive].join(" ")}><i />{statusText(license)}</span>
+          <div className={styles.sectionTitle}>
+            <span className={styles.shieldKeyIcon}>
+              <Icon icon={shieldKeyOutlineIcon} size="1.15em" />
+            </span>
+            <span>{t("软件授权")}</span>
+            <button
+              type="button"
+              className={styles.bellButton}
+              aria-label={t("查看今日公告")}
+              title={t("今日公告")}
+              onClick={() => setDialog("announcement")}
+            >
+              <Icon icon={bellOutlineIcon} size="1.1em" />
+            </button>
+          </div>
+          <span className={[styles.statusBadge, badge.style].join(" ")}>
+            <span className={styles.statusDot} />
+            <span>{badge.text}</span>
+          </span>
         </header>
 
         <div className={styles.activationRow}>
-          <div className={styles.codeField}>
-            <input value={code} type="password" autoComplete="off" placeholder={authorized ? t("可输入新激活码切换授权") : t("请输入激活码")} onFocus={() => setHistoryOpen(history.length > 0)} onChange={(event) => setCode(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void (authorized ? logout() : activate()); if (event.key === "Escape") setHistoryOpen(false); }} />
-            <button type="button" className={styles.historyButton} aria-label={t("历史卡密")} title={t("历史卡密")} disabled={!history.length} onMouseDown={(event) => event.preventDefault()} onClick={() => setHistoryOpen((open) => !open)}>{t("历史")}</button>
-            {historyOpen && <div className={styles.historyMenu}>
-              {history.map((item) => <button key={item} type="button" onMouseDown={(event) => event.preventDefault()} onClick={() => { setCode(item); setHistoryOpen(false); }}>{maskCode(item)}</button>)}
-              <button type="button" className={styles.clearHistory} onMouseDown={(event) => event.preventDefault()} onClick={() => { setHistory([]); persistCodeHistory([]); setHistoryOpen(false); }}>{t("清除所有记忆")}</button>
-            </div>}
+          <div ref={codeFieldRef} className={styles.codeField}>
+            <input
+              value={code}
+              type="password"
+              autoComplete="off"
+              placeholder={authorized ? t("已激活，请退出后更换卡密") : t("请输入激活码")}
+              onFocus={() => setHistoryOpen(history.length > 0)}
+              onChange={(event) => setCode(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void handleAction();
+                if (event.key === "Escape") setHistoryOpen(false);
+              }}
+            />
+            <button
+              type="button"
+              className={styles.historyButton}
+              aria-label={t("历史卡密")}
+              title={t("历史卡密记录")}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setHistoryOpen((open) => !open)}
+            >
+              <Icon icon={historyMdiIcon} size="1.15em" />
+            </button>
+            {historyOpen && (
+              <div className={styles.historyMenu}>
+                <div className={styles.historyHeader}><span>{t("历史卡密记录")}</span></div>
+                {history.length === 0 ? (
+                  <div className={styles.emptyHistory}>{t("暂无历史卡密")}</div>
+                ) : (
+                  <>
+                    {history.map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        className={styles.historyItem}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => { setCode(item); setHistoryOpen(false); }}
+                      >
+                        <Icon icon={keyOutlineIcon} size="1em" />
+                        <span>{maskCode(item)}</span>
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      className={styles.clearHistory}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => { setHistory([]); persistCodeHistory([]); setHistoryOpen(false); }}
+                    >
+                      {t("清除所有记忆")}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
-          <button type="button" className={[styles.actionButton, authorized ? styles.warningButton : styles.primaryButton].join(" ")} disabled={busy} onClick={() => void (authorized ? logout() : activate())}>{busy ? t("处理中…") : authorized ? t("退出") : t("激活")}</button>
+          <button
+            type="button"
+            className={styles.actionButton}
+            disabled={busy}
+            onClick={() => void handleAction()}
+          >
+            {actionText}
+          </button>
         </div>
 
         <dl className={styles.detailGrid}>
-          <dt>{t("激活码")}</dt><dd><button type="button" disabled={!license.license_code_masked} title={t("复制授权标识")} onClick={() => void copyCode()}>{license.license_code_masked || t("未绑定")}</button><button type="button" className={styles.unlinkButton} aria-label={t("解绑设备")} title={t("解绑设备")} disabled={busy} onClick={() => setUnbindOpen(true)}>{t("解绑")}</button></dd>
-          <dt>{t("到期时间")}</dt><dd>{expiresAt}</dd>
-          <dt>{t("服务状态")}</dt><dd className={serviceRunning ? styles.serviceOn : ""}>{serviceRunning ? t("运行中") : t("未启动")}</dd>
+          <dt className={styles.licenseCodeLabel}>
+            <span>{t("激活码")}</span>
+            <button
+              type="button"
+              className={styles.unlinkIconButton}
+              aria-label={t("解绑设备")}
+              title={t("解绑设备")}
+              disabled={busy}
+              onClick={() => setUnbindOpen(true)}
+            >
+              <Icon icon={unlinkIcon} size="1em" />
+            </button>
+          </dt>
+          <dd>
+            <button
+              type="button"
+              className={styles.codeButton}
+              disabled={!license.license_code_masked}
+              aria-label={t("点击复制授权标识")}
+              title={t("点击复制授权标识")}
+              onClick={() => void copyCode()}
+            >
+              <span className={styles.codeText}>{license.license_code_masked || t("未绑定")}</span>
+              <Icon icon={contentCopyIcon} size="1.05em" className={styles.copyIcon} />
+            </button>
+          </dd>
+          <dt>{t("到期时间")}</dt>
+          <dd title={expiresAt}>{expiresAt}</dd>
+          <dt>{t("服务状态")}</dt>
+          <dd className={serviceRunning ? styles.serviceOn : styles.serviceOff}>
+            <span>{serviceRunning ? t("运行中") : t("未启动")}</span>
+          </dd>
         </dl>
       </section>
 
       <section className={styles.card}>
         <header className={styles.sectionHeader}>
-          <div className={styles.sectionTitle}><span className={styles.greenDot} /><span>{t("当前用量")}</span></div>
+          <div className={styles.sectionTitle}>
+            <span className={styles.userIcon}>
+              <Icon icon={accountOutlineIcon} size="1.15em" />
+            </span>
+            <span>{t("当前用量")}</span>
+          </div>
           <div className={styles.headerActions}>
-            <button type="button" className={styles.iconButton} aria-label={t("系统设置")} title={t("系统设置")} onClick={() => setDialog("settings")}><Icon icon={settingsIcon} /></button>
-            <button type="button" className={styles.iconButton} aria-label={t("同步授权和统计")} title={t("刷新统计")} disabled={busy} onClick={() => void sync()}><Icon icon={refreshIcon} className={busy ? styles.spinning : undefined} /></button>
+            <button
+              type="button"
+              className={styles.iconButton}
+              aria-label={t("系统设置")}
+              title={t("系统设置")}
+              onClick={() => setDialog("settings")}
+            >
+              <Icon icon={cogOutlineIcon} size="1.15em" />
+            </button>
+            <button
+              type="button"
+              className={styles.iconButton}
+              aria-label={t("同步授权和统计")}
+              title={t("刷新统计")}
+              disabled={busy}
+              onClick={() => void sync()}
+            >
+              <Icon icon={refreshCwIcon} size="1.05em" className={busy ? styles.spinning : undefined} />
+            </button>
           </div>
         </header>
+
         <div className={styles.metrics}>
-          <Metric label={t("缓存命中")} value={cacheRate === null ? "--" : `${cacheRate.toFixed(2)}%`} />
-          <Metric label={t("对话轮次")} value={String(overview.metrics.llm_calls)} />
-          <Metric label={t("token消耗")} value={compactNumber(totalTokens)} />
+          <div className={styles.metricItem}>
+            <span className={styles.metricLabel}>
+              <span>{t("缓存命中")}</span>
+              <Icon icon={informationOutlineIcon} size="1.05em" />
+            </span>
+            <strong className={styles.metricValue}>{!authorized ? "0%" : cacheRate === null ? "--" : `${cacheRate.toFixed(1)}%`}</strong>
+          </div>
+          <div className={styles.metricItem}>
+            <span className={styles.metricLabel}>
+              <span>{t("对话轮次")}</span>
+              <Icon icon={informationOutlineIcon} size="1.05em" />
+            </span>
+            <strong className={styles.metricValue}>{authorized ? (turnsTotal === null ? "--" : compactNumber(turnsTotal)) : "0"}</strong>
+          </div>
+          <div className={styles.metricItem}>
+            <span className={styles.metricLabel}>
+              <span>{t("token消耗")}</span>
+              <Icon icon={informationOutlineIcon} size="1.05em" />
+            </span>
+            <strong className={styles.metricValue}>{authorized ? compactNumber(totalTokens) : "0"}</strong>
+          </div>
         </div>
-        <div className={styles.usageLine}><strong>{formatMoney(usedAmount)} / {formatMoney(totalAmount)}</strong><span>{t("已使用 / 总额度")}</span></div>
-        <div className={styles.progress}><i style={{ width: `${usagePercent}%` }} /></div>
-        <div className={styles.usageFooter}><span>{t("使用率")} <b>{reportedUsagePercent === null && totalAmount === null ? "--" : `${usagePercent.toFixed(2)}%`}</b>{remainingAmount !== null && <small>{t("剩余 {amount}", { amount: formatMoney(remainingAmount) })}</small>}</span><button type="button" onClick={() => navigate("/calls")}>{t("查看使用详情")}</button></div>
+
+        <div className={styles.usageLine}>
+          <strong>{formatMoney(authorized ? usedAmount : null)}</strong>
+          <span> / {formatMoney(authorized ? totalAmount : null)}</span>
+        </div>
+        <div className={styles.progress}>
+          <i
+            className={[styles.progressBar, progressModifier].join(" ")}
+            style={{ width: `${Math.max(2, usagePercent)}%` }}
+          />
+        </div>
+        <div className={styles.usageFooter}>
+          <span className={styles.usageRate}>
+            {t("使用率")} <strong>{reportedUsagePercent === null && totalAmount === null ? "--" : `${usagePercent.toFixed(2)}%`}</strong>
+          </span>
+          <button type="button" className={styles.detailsLink} onClick={openUsageDetails}>
+            <span>{t("查看使用详情")}</span>
+            <Icon icon={chevronRightIcon} size="0.95em" />
+          </button>
+        </div>
       </section>
 
-      <section className={[styles.feature, styles.modeFeature].join(" ")}>
-        <div className={styles.featureIcon}>S</div><div><strong>{t("免魔法模式")}</strong><small>{serviceRunning ? t("本地服务正在运行") : quotaExceeded ? t("额度已用完，服务不可启动") : t("激活后开启")}</small></div><span>{serviceRunning ? t("已开启") : t("未开启")}</span>
+      <section className={styles.modeFeature}>
+        <div className={styles.modeIconBox}>
+          <Icon icon={mdiShieldCheckIcon} size="1.35em" />
+        </div>
+        <div className={styles.modeText}>
+          <strong>{t("免魔法模式")}</strong>
+          <small>{serviceRunning ? t("本地代理服务正常运行中") : quotaExceeded ? t("额度已用完，服务不可启动") : t("激活后开启")}</small>
+        </div>
+        <span className={styles.modeTag}>
+          {serviceRunning ? t("已开启") : t("未开启")}
+        </span>
       </section>
-      <section className={[styles.feature, styles.modelFeature].join(" ")}>
-        <div className={styles.featureIcon}>M</div><div><strong>{configuredModels ? t("模型已加载") : t("模型未加载")}</strong><small>{configuredModels ? licensedGroups ? t("{groups} 个分组 · {count} 个模型已加载", { groups: licensedGroups, count: configuredModels }) : t("已配置 {count} 个模型", { count: configuredModels }) : t("请在模型配置中添加模型")}</small></div><Icon icon={configuredModels ? checkIcon : informationOutlineIcon} />
+
+      <section className={styles.modelFeature}>
+        <div className={styles.modelIconBox}>
+          <Icon icon={layersTripleOutlineIcon} size="1.35em" />
+        </div>
+        <div className={styles.modelText}>
+          <strong>{configuredModels ? t("模型已加载") : t("模型未加载")}</strong>
+          <small>
+            {configuredModels
+              ? (licensedGroups ? t("{groups} 个分组 · {count} 个模型已加载", { groups: licensedGroups, count: configuredModels }) : t("已配置 {count} 个模型", { count: configuredModels }))
+              : license.activated
+              ? t("模型由授权服务自动加载")
+              : t("请激活解锁模型")}
+          </small>
+        </div>
+        {configuredModels ? (
+          <span className={styles.modelCheck}>
+            <Icon icon={checkIcon} size="1.2em" />
+          </span>
+        ) : (
+          <span
+            className={styles.modelLock}
+          >
+            <Icon icon={lockOutlineIcon} size="1.2em" />
+          </span>
+        )}
       </section>
 
       <div className={styles.serviceActions}>
-        <button type="button" className={styles.startButton} disabled={cursorBusy || serviceRunning || !license.activated} onClick={() => void toggleService()}>{t("启动服务")}</button>
-        <button type="button" className={styles.stopButton} disabled={cursorBusy || !serviceRunning} onClick={() => void toggleService()}>{t("停止服务")}</button>
+        <button
+          type="button"
+          className={styles.startButton}
+          disabled={cursorBusy || serviceRunning || !license.activated || quotaExceeded}
+          onClick={() => void startService()}
+        >
+          <Icon icon={lightningBoltOutlineIcon} size="1.15em" className={cursorBusy && !serviceRunning ? styles.spinning : undefined} />
+          <span>{cursorBusy && !serviceRunning ? t("启动中…") : t("启动服务")}</span>
+        </button>
+        <button
+          type="button"
+          className={[styles.stopButton, serviceRunning ? styles.stopActive : ""].join(" ")}
+          disabled={cursorBusy || !serviceRunning}
+          onClick={() => void stopService()}
+        >
+          <Icon icon={powerMdiIcon} size="1.1em" className={cursorBusy && serviceRunning ? styles.spinning : undefined} />
+          <span>{cursorBusy && serviceRunning ? t("停止中…") : t("停止服务")}</span>
+        </button>
       </div>
 
-      <footer className={styles.footer}><span>{t("版本号：v{version}", { version })}</span><div><button type="button" onClick={() => setDialog("after-sales")}>{t("联系售后")}</button><button type="button" onClick={() => showContactMessage(t("购买卡密请通过售后入口联系"))}>{t("购买卡密")}</button></div></footer>
-    </div>;
+      <footer className={styles.footer}>
+        <span className={styles.versionLabel}>{t("版本号：v{version}", { version })}</span>
+        <div className={styles.footerActions}>
+          <button type="button" onClick={() => setDialog("after-sales")}>
+            <span>{t("联系售后")}</span>
+          </button>
+          <button type="button" onClick={() => void openPurchase()}>
+            <span>{t("购买卡密")}</span>
+          </button>
+        </div>
+      </footer>
+    </div>
+  );
 
-  return <PageLayout className={styles.layout}>
-    <VirtualPage sections={[{ key: "legacy-workbench", estimatedHeight: 680, content: workbench }]} contentClassName={styles.virtualContent} />
+  return (
+    <PageLayout className={styles.layout}>
+      <VirtualPage
+        sections={[{ key: "legacy-workbench", estimatedHeight: 550, content: workbench }]}
+        contentClassName={styles.virtualContent}
+      />
 
-    <Modal open={dialog === "announcement" || dialog === "after-sales"} title={dialogTitle} compact onClose={() => setDialog(null)}>
-      <div className={styles.dialogText}>{dialog === "announcement" ? announcement : afterSales}</div>
-      {dialog === "announcement" && <button type="button" className={styles.helpButton} onClick={() => showContactMessage(t("帮助文档请通过售后入口获取"))}>{t("帮助文档")}</button>}
-    </Modal>
+      <Modal
+        open={dialog === "announcement" || dialog === "after-sales"}
+        title={dialogTitle}
+        compact
+        closeLabel="OK"
+        secondaryAction={
+          <button
+            type="button"
+            className={styles.dialogHelpButton}
+            onClick={() => void openRemoteUrl(helpUrl, t("暂未配置帮助文档"))}
+          >
+            {t("帮助")}
+          </button>
+        }
+        onClose={() => setDialog(null)}
+      >
+        <div className={styles.dialogText}>
+          {dialog === "announcement" ? announcement : afterSales}
+        </div>
+      </Modal>
 
-    <Modal open={!agreementAccepted} title={t("用户协议和隐私政策")} role="alertdialog" compact fullHeight closeLabel={t("拒绝")} submitLabel={t("同意")} submitDisabled={!agreementChecked} initialFocus="submit" onClose={rejectAgreement} onSubmit={acceptAgreement} footerContent={<label className={styles.agreementCheck}><input type="checkbox" checked={agreementChecked} onChange={(event) => setAgreementChecked(event.target.checked)} /><span>{t("我已阅读并同意《用户协议》和《隐私政策》")}</span></label>}>
-      <div className={styles.legalTabs}><button type="button" data-active={legalKey === "agreement" || undefined} onClick={() => setLegalKey("agreement")}>{t("用户协议")}</button><button type="button" data-active={legalKey === "privacy" || undefined} onClick={() => setLegalKey("privacy")}>{t("隐私政策")}</button></div>
-      <article className={styles.legalText}><p>{document.intro}</p>{document.sections.map((section) => <section key={section.title}><strong>{section.title}</strong>{section.paragraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}{section.items && <ul>{section.items.map((item) => <li key={item}>{item}</li>)}</ul>}</section>)}</article>
-    </Modal>
+      <Modal
+        open={!agreementAccepted}
+        title={t("用户协议和隐私政策")}
+        role="alertdialog"
+        compact
+        fullHeight
+        closeLabel={t("拒绝")}
+        submitLabel={t("同意")}
+        submitDisabled={!agreementChecked}
+        initialFocus="submit"
+        onClose={rejectAgreement}
+        onSubmit={acceptAgreement}
+        banner={
+          <div className={styles.legalTabs}>
+            <button type="button" data-active={legalKey === "agreement" || undefined} onClick={() => setLegalKey("agreement")}>{t("用户协议")}</button>
+            <button type="button" data-active={legalKey === "privacy" || undefined} onClick={() => setLegalKey("privacy")}>{t("隐私政策")}</button>
+          </div>
+        }
+        footerContent={
+          <label className={styles.agreementCheck}>
+            <input type="checkbox" checked={agreementChecked} onChange={(event) => setAgreementChecked(event.target.checked)} />
+            <span>{t("我已阅读并同意《用户协议》和《隐私政策》")}</span>
+          </label>
+        }
+      >
+        <article className={styles.legalText}>
+          <p>{legalDoc.intro}</p>
+          {legalDoc.sections.map((section) => (
+            <section key={section.title}>
+              <strong>{section.title}</strong>
+              {section.paragraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+              {section.items && <ul>{section.items.map((item) => <li key={item}>{item}</li>)}</ul>}
+            </section>
+          ))}
+        </article>
+      </Modal>
 
-    <Modal open={dialog === "legal"} title={t("用户协议和隐私政策")} compact fullHeight onClose={() => setDialog(null)}>
-      <div className={styles.legalTabs}><button type="button" data-active={legalKey === "agreement" || undefined} onClick={() => setLegalKey("agreement")}>{t("用户协议")}</button><button type="button" data-active={legalKey === "privacy" || undefined} onClick={() => setLegalKey("privacy")}>{t("隐私政策")}</button></div>
-      <article className={styles.legalText}><p>{document.intro}</p>{document.sections.map((section) => <section key={section.title}><strong>{section.title}</strong>{section.paragraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}{section.items && <ul>{section.items.map((item) => <li key={item}>{item}</li>)}</ul>}</section>)}</article>
-    </Modal>
+      <Modal
+        open={dialog === "legal"}
+        title={t("用户协议和隐私政策")}
+        compact
+        fullHeight
+        closeLabel={t("关闭")}
+        onClose={() => setDialog(null)}
+        banner={
+          <div className={styles.legalTabs}>
+            <button type="button" data-active={legalKey === "agreement" || undefined} onClick={() => setLegalKey("agreement")}>{t("用户协议")}</button>
+            <button type="button" data-active={legalKey === "privacy" || undefined} onClick={() => setLegalKey("privacy")}>{t("隐私政策")}</button>
+          </div>
+        }
+      >
+        <article className={styles.legalText}>
+          <p>{legalDoc.intro}</p>
+          {legalDoc.sections.map((section) => (
+            <section key={section.title}>
+              <strong>{section.title}</strong>
+              {section.paragraphs?.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+              {section.items && <ul>{section.items.map((item) => <li key={item}>{item}</li>)}</ul>}
+            </section>
+          ))}
+        </article>
+      </Modal>
 
-    <Modal open={dialog === "settings"} title={t("系统设置")} compact onClose={() => setDialog(null)}>
-      <div className={styles.settingsList}>{settingsItems.map((item) => <button key={item.title} type="button" onClick={() => { setDialog(null); item.action(); }}><Icon icon={item.icon} size="1.5em" /><span><strong>{item.title}</strong><small>{item.description}</small></span><b>›</b></button>)}</div>
-    </Modal>
+      <Modal
+        open={dialog === "settings"}
+        title={t("系统设置")}
+        compact
+        closeLabel={t("关闭")}
+        onClose={() => setDialog(null)}
+      >
+        <div className={styles.settingsList}>
+            {settingsItems.map((item) => (
+            <button key={item.title} type="button" disabled={item.disabled} onClick={() => { setDialog(null); item.action(); }}>
+              <div className={styles.settingsItemIcon}>
+                <Icon icon={item.icon} size="1.25em" />
+              </div>
+              <span>
+                <strong>{item.title}</strong>
+                <small>{item.description}</small>
+              </span>
+              <Icon icon={chevronRightIcon} size="1.1em" className={styles.settingsArrow} />
+            </button>
+          ))}
+        </div>
+      </Modal>
 
-    <ConfirmDialog open={unbindOpen} title={t("解绑设备")} busy={busy} cancelLabel={t("取消")} confirmLabel={t("确认解绑")} onCancel={() => { setUnbindOpen(false); setUnbindCode(""); }} onConfirm={() => void unbind()}>
-      <div className={styles.unbindDialog}><p>{t("输入需要解绑的激活码，将解除该卡密在当前设备上的绑定。解绑成功后可重新激活。")}</p><input value={unbindCode} type="password" autoComplete="off" placeholder={t("请输入激活码")} onChange={(event) => setUnbindCode(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void unbind(); }} /></div>
-    </ConfirmDialog>
-  </PageLayout>;
-}
+      <ConfirmDialog
+        open={resetConfirmOpen}
+        title={t("确认插件重置")}
+        busy={pluginResetting}
+        cancelLabel={t("取消")}
+        confirmLabel={pluginResetting ? t("重置中…") : t("确认重置")}
+        onCancel={() => setResetConfirmOpen(false)}
+        onConfirm={() => void resetPlugins()}
+      >
+        <div className={styles.resetConfirm}>
+          <Icon icon={triangleAlertIcon} size="1.2em" />
+          <p>{t("这会停止插件进程，清空插件配置和运行时目录，并重新初始化默认运行时。")}</p>
+        </div>
+      </ConfirmDialog>
 
-function Metric({ label, value }: { label: string; value: string }) {
-  return <div><span>{label}</span><strong>{value}</strong></div>;
+      <Modal
+        open={resetLogOpen}
+        title={t("插件重置日志")}
+        compact
+        busy={pluginResetting}
+        closeLabel={t("关闭")}
+        onClose={() => { if (!pluginResetting) setResetLogOpen(false); }}
+      >
+        <div className={styles.resetLog} aria-live="polite">
+          {resetLog.map((entry, index) => (
+            <div key={`${entry.text}-${index}`} className={styles.resetLogEntry} data-level={entry.level}>
+              <span className={styles.resetLogPrefix}>[{entry.level.toUpperCase()}]</span>
+              <span>{entry.text}</span>
+            </div>
+          ))}
+        </div>
+      </Modal>
+
+      <Modal
+        open={dialog === "ca"}
+        title={t("CA 证书")}
+        compact
+        closeLabel="OK"
+        submitLabel={caActionLabel}
+        busy={busy || cursorBusy}
+        onClose={() => setDialog(null)}
+        onSubmit={() => {
+          if (caState === "ready") void refreshCa();
+          else if (caState === "untrusted") void openCaTerminal();
+          else void openCaDialog(true);
+        }}
+      >
+        <div className={styles.caDialog}>
+          <div className={styles.caStatus} data-ready={caState === "ready" || undefined}>
+            <Icon icon={caState === "ready" ? checkIcon : triangleAlertIcon} size="1.2em" />
+            <div>
+              <strong>{caStateLabel}</strong>
+              <small>{t("用于解析 Cursor HTTPS 请求的本地代理证书")}</small>
+            </div>
+          </div>
+          <p>
+            {caState === "ready"
+              ? t("系统已信任 Cursor Way 本地 CA，可以启动服务并接管 Cursor 请求。")
+              : caState === "untrusted"
+              ? t("证书已经生成，但还没有安装到系统证书存储。点击“安装证书”打开终端，按系统提示授权后返回重新检测。")
+              : t("首次运行需要生成本地 CA 证书。生成后还需要在系统中授权安装，软件不会在后台静默修改系统证书。")}
+          </p>
+          {caCommand && caState !== "ready" && <pre className={styles.caCommand}>{caCommand}</pre>}
+        </div>
+      </Modal>
+
+      <Modal
+        open={dialog === "network"}
+        title={t("网络检测")}
+        compact
+        closeLabel={t("关闭")}
+        onClose={() => setDialog(null)}
+      >
+        <DiagnosticsPanel compact />
+      </Modal>
+
+      <Modal
+        open={dialog === "model-test"}
+        title={t("模型测试")}
+        compact
+        closeLabel={t("关闭")}
+        onClose={() => setDialog(null)}
+      >
+        <CursorModelTestPanel models={models} />
+      </Modal>
+
+      <Modal
+        open={dialog === "hosts"}
+        title={t("强制 HOST")}
+        compact
+        busy={hostsBusy}
+        closeLabel={t("关闭")}
+        submitLabel={hostsStatus?.active ? t("重新强制") : t("确认强制")}
+        submitDisabled={hostsStatus?.supported === false}
+        secondaryAction={hostsStatus?.active ? (
+          <button type="button" className={styles.dialogHelpButton} disabled={hostsBusy} onClick={() => void updateHosts("restore")}>
+            {t("还原 HOST")}
+          </button>
+        ) : undefined}
+        onClose={() => setDialog(null)}
+        onSubmit={() => void updateHosts("force")}
+      >
+        <div className={styles.hostsDialog}>
+          <p>{t("将授权服务和模型服务分别解析到各自的服务器 IP。优先使用服务器下发的独立地址；未下发时使用对应的内置备用 IP。系统将请求管理员权限并刷新 DNS 缓存。")}</p>
+          <div className={styles.hostsMappings}>
+            <div className={styles.hostsMappingRow}>
+              <code>cursor.vei1.com</code>
+              <strong>{licenseServerIp || hostsStatus?.license_server_ip || t("自动解析")}</strong>
+            </div>
+            <div className={styles.hostsMappingRow}>
+              <code>api.xai.vin</code>
+              <strong>{modelServerIp || hostsStatus?.model_server_ip || t("自动解析")}</strong>
+            </div>
+          </div>
+          <div className={styles.hostsStatus} data-active={hostsStatus?.active || undefined}>
+            {hostsStatus?.supported === false
+              ? t("当前系统不支持此功能")
+              : hostsStatus?.active
+              ? t("强制 HOST 已启用")
+              : t("强制 HOST 未启用")}
+          </div>
+        </div>
+      </Modal>
+
+      <Modal
+        open={dialog === "usage"}
+        title={t("使用详情")}
+        compact
+        fullHeight
+        closeLabel={t("关闭")}
+        onClose={() => setDialog(null)}
+      >
+        <div className={styles.usageDialog}>
+          <div className={styles.usageDialogSummary}>
+            <span>{t("当前卡密请求明细")}</span>
+            <strong>{usageRange}</strong>
+          </div>
+          {usageError && <div className={styles.usageError}>{usageError}</div>}
+          {usageLoading && usageRecords.length === 0 ? (
+            <div className={styles.usageEmpty}>{t("加载中…")}</div>
+          ) : usageRecords.length === 0 ? (
+            <div className={styles.usageEmpty}>{t("暂无使用明细")}</div>
+          ) : (
+            <div className={styles.usageRecordList}>
+              {usageRecords.map((record, index) => (
+                <article
+                  key={`${record.requestId}-${record.modelCallId}-${record.createdAt}-${index}`}
+                  className={styles.usageRecord}
+                >
+                  <header>
+                    <strong title={record.requestId || record.modelCallId || record.conversationId}>
+                      {record.requestId || record.modelCallId || record.conversationId || t("请求记录")}
+                    </strong>
+                    <span>{formatUsageStatus(record)}</span>
+                  </header>
+                  <div className={styles.usageRecordMeta}>
+                    {formatUsageTime(record.createdAt)} · {formatUsageKind(record.kind)} · {record.runtimeModelId || t("未知模型")}
+                  </div>
+                  <div className={styles.usageRecordStats}>
+                    <span>{t("入")} {compactNumber(record.inputTokens)}</span>
+                    <span>{t("出")} {compactNumber(record.outputTokens)}</span>
+                    <span>{t("总")} {compactNumber(record.totalTokens)}</span>
+                  </div>
+                  <footer>
+                    <span>{t("缓存")} {compactNumber(record.cacheReadTokens + record.cacheWriteTokens)}</span>
+                    <span>{t("费用")} {record.totalCost.toFixed(4)}</span>
+                    <span>{record.durationMs > 0 ? `${t("耗时")} ${record.durationMs}ms` : ""}</span>
+                  </footer>
+                </article>
+              ))}
+            </div>
+          )}
+          <div className={styles.usagePagination}>
+            <button
+              type="button"
+              disabled={usageLoading || usagePage <= 1}
+              onClick={() => void loadUsageRecords(usagePage - 1, usageSnapshotId)}
+            >
+              {t("上一页")}
+            </button>
+            <span>{usagePage} / {usageTotalPages}</span>
+            <button
+              type="button"
+              disabled={usageLoading || usagePage >= usageTotalPages}
+              onClick={() => void loadUsageRecords(usagePage + 1, usageSnapshotId)}
+            >
+              {t("下一页")}
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={unbindOpen}
+        title={t("解绑设备")}
+        busy={busy}
+        cancelLabel={t("取消")}
+        confirmLabel={busy ? t("解绑中…") : t("确认解绑")}
+        onCancel={() => { setUnbindOpen(false); setUnbindCode(""); }}
+        onConfirm={() => void unbind()}
+      >
+        <div className={styles.unbindDialog}>
+          <div className={styles.unbindAlert}>
+            <Icon icon={triangleAlertIcon} size="1.2em" />
+            <p>{t("输入需要解绑的激活码，将解除该卡密在当前设备上的绑定。解绑成功后可在其他设备重新激活。")}</p>
+          </div>
+          <div className={styles.unbindField}>
+            <label>{t("激活码确认")}</label>
+            <input
+              value={unbindCode}
+              type="password"
+              autoComplete="off"
+              placeholder={t("请输入激活码")}
+              onChange={(event) => setUnbindCode(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Enter") void unbind(); }}
+            />
+          </div>
+        </div>
+      </ConfirmDialog>
+    </PageLayout>
+  );
 }
 
 function compactNumber(value: number) {

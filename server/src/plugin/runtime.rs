@@ -9,6 +9,7 @@ use std::{
 
 use parking_lot::{Mutex, RwLock};
 use serde::Serialize;
+use tokio::sync::Mutex as AsyncMutex;
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -28,6 +29,7 @@ struct PluginRuntimeInner {
     status: RwLock<PluginRuntimeStatus>,
     initializing: AtomicBool,
     cancellation: Mutex<Option<CancellationToken>>,
+    reset: AsyncMutex<()>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
@@ -126,6 +128,7 @@ impl PluginRuntime {
                 status: RwLock::new(status),
                 initializing: AtomicBool::new(false),
                 cancellation: Mutex::new(None),
+                reset: AsyncMutex::new(()),
             }),
         })
     }
@@ -213,6 +216,33 @@ impl PluginRuntime {
         self.status()
     }
 
+    pub async fn reset(&self, store: Store) -> Result<PluginRuntimeStatus> {
+        let _reset = self.inner.reset.lock().await;
+        if let Some(cancellation) = self.inner.cancellation.lock().as_ref() {
+            cancellation.cancel();
+        }
+        tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            while self.inner.initializing.load(Ordering::Acquire) {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        })
+        .await
+        .map_err(|_| {
+            Error::Config("timed out while stopping plugin runtime initialization".into())
+        })?;
+
+        let root = self.inner.root.clone();
+        tokio::task::spawn_blocking(move || reset_directory(&root))
+            .await
+            .expect("plugin runtime cleanup task panicked")?;
+        let status = match self.inner.asset {
+            Some(asset) => PluginRuntimeStatus::uninitialized(asset),
+            None => PluginRuntimeStatus::unsupported(),
+        };
+        *self.inner.status.write() = status;
+        Ok(self.initialize(store))
+    }
+
     fn update_progress(
         &self,
         phase: PluginRuntimePhase,
@@ -226,4 +256,19 @@ impl PluginRuntime {
         status.total_bytes = total_bytes;
         status.error = None;
     }
+}
+
+fn reset_directory(root: &std::path::Path) -> Result<()> {
+    match std::fs::remove_dir_all(root) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    std::fs::create_dir_all(root)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
 }

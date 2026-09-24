@@ -203,6 +203,60 @@ export interface LicenseStatus {
   data: Record<string, unknown>;
 }
 
+export interface LicenseUsageRecord {
+  created_at?: string;
+  createdAt?: string;
+  kind?: string;
+  status?: string;
+  request_id?: string;
+  requestId?: string;
+  model_call_id?: string;
+  modelCallId?: string;
+  conversation_id?: string;
+  conversationId?: string;
+  runtime_model_id?: string;
+  runtimeModelId?: string;
+  input_tokens?: number | string;
+  inputTokens?: number | string;
+  output_tokens?: number | string;
+  outputTokens?: number | string;
+  cache_read_tokens?: number | string;
+  cacheReadTokens?: number | string;
+  cache_write_tokens?: number | string;
+  cacheWriteTokens?: number | string;
+  total_tokens?: number | string;
+  totalTokens?: number | string;
+  total_cost?: number | string;
+  totalCost?: number | string;
+  duration_ms?: number | string;
+  durationMs?: number | string;
+  usage_present?: boolean | string | number;
+  usagePresent?: boolean | string | number;
+}
+
+export interface LicenseUsageRecordsPage {
+  items: LicenseUsageRecord[];
+  total: number;
+  page: number;
+  page_size: number;
+  summary: LicenseUsageSummary;
+  snapshot_id: string;
+}
+
+export interface LicenseUsageSummary {
+  available?: boolean;
+  request_count?: number | string;
+  turns_total?: number | string;
+  provider_calls_total?: number | string;
+  input_tokens?: number | string;
+  output_tokens?: number | string;
+  cache_read_tokens?: number | string;
+  cache_write_tokens?: number | string;
+  total_tokens?: number | string;
+  cache_hit_rate?: number | string;
+  total_cost?: number | string;
+}
+
 export interface CommitSettings {
   model_id: string;
   prompt: string;
@@ -231,6 +285,14 @@ export interface PluginRuntimeStatus {
   downloaded_bytes: number;
   total_bytes: number | null;
   error: string | null;
+}
+
+export interface HostsStatus {
+  supported: boolean;
+  active: boolean;
+  license_server_ip: string | null;
+  model_server_ip: string | null;
+  path: string;
 }
 
 /** 插件提供的显示文本:纯字符串或 locale → 文本映射。 */
@@ -565,6 +627,16 @@ export const api = {
   pluginRuntime: () => request<PluginRuntimeStatus>("/plugins/runtime"),
   initializePluginRuntime: () => request<PluginRuntimeStatus>("/plugins/runtime", { method: "POST" }),
   cancelPluginRuntimeInitialization: () => request<PluginRuntimeStatus>("/plugins/runtime", { method: "DELETE" }),
+  resetPluginRuntime: () => request<PluginRuntimeStatus>("/plugins/runtime/reset", { method: "POST" }),
+  hostsStatus: () => request<HostsStatus>("/desktop/hosts"),
+  forceHosts: (input?: { licenseServerIp?: string; modelServerIp?: string }) => request<HostsStatus>("/desktop/hosts/force", {
+    method: "POST",
+    body: JSON.stringify({
+      license_server_ip: input?.licenseServerIp?.trim() || null,
+      model_server_ip: input?.modelServerIp?.trim() || null,
+    }),
+  }),
+  restoreHosts: () => request<HostsStatus>("/desktop/hosts/restore", { method: "POST" }),
   openCursorCaInstallTerminal: async (command: string) => {
     if (!packagedDesktop) throw new Error(t("请在桌面应用中打开终端安装 CA"));
     const { invoke } = await import("@tauri-apps/api/core");
@@ -615,4 +687,5 @@ export const api = {
   syncLicense: () => request<LicenseStatus>("/license/sync", { method: "POST" }),
   logoutLicense: () => request<LicenseStatus>("/license/logout", { method: "POST" }),
   unbindLicense: (code: string) => request<LicenseStatus>("/license/unbind", { method: "POST", body: JSON.stringify({ code }) }),
+  licenseUsageRecords: (input: { page: number; page_size: number; snapshot_id?: string }) => request<LicenseUsageRecordsPage>("/license/usage-records", { method: "POST", body: JSON.stringify(input) }),
 };

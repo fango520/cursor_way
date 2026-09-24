@@ -964,6 +964,23 @@ impl PluginRegistry {
         self.inner.state.clear(plugin_id).await
     }
 
+    pub async fn reset(&self) -> Result<super::PluginRuntimeStatus> {
+        let workers = {
+            let mut workers = self.inner.workers.lock().await;
+            workers
+                .drain()
+                .map(|(_, worker)| worker)
+                .collect::<Vec<_>>()
+        };
+        for worker in workers {
+            worker.stop().await;
+        }
+        self.inner.oauth_sessions.lock().await.clear();
+        *self.inner.entries.write().await = None;
+        self.inner.state.clear_all().await?;
+        self.inner.runtime.reset(self.inner.store.clone()).await
+    }
+
     async fn descriptor(&self, entry: &PluginEntry, executable: &Path) -> PluginDescriptor {
         let plugin_id = &entry.manifest.id;
         let mut providers = Vec::new();

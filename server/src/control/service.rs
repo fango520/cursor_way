@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::{
-    license::{LicenseService, LicenseStatus},
+    license::{LicenseService, LicenseStatus, UsageRecordsInput, UsageRecordsPage},
     local_app::CursorHarness,
     model::{
         ContentPart, CursorRunTraceArtifact, CursorRunTraceSummary, LlmCallRequest,
@@ -192,6 +192,13 @@ impl ControlService {
         self.license.unbind(code).await
     }
 
+    pub async fn license_usage_records(
+        &self,
+        input: UsageRecordsInput,
+    ) -> Result<UsageRecordsPage> {
+        self.license.usage_records(input).await
+    }
+
     pub async fn set_cursor_enabled(
         &self,
         enabled: bool,
@@ -310,6 +317,10 @@ impl ControlService {
 
     pub fn cancel_plugin_runtime_initialization(&self) -> PluginRuntimeStatus {
         self.plugin_runtime.cancel_initialization()
+    }
+
+    pub async fn reset_plugins(&self) -> Result<PluginRuntimeStatus> {
+        self.plugins.reset().await
     }
 
     pub async fn models(&self) -> Result<Vec<ModelConfig>> {

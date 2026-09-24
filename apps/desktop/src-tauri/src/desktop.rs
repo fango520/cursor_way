@@ -49,8 +49,11 @@ fn open_terminal_with_command(command: String) -> tauri::Result<()> {
     }
     #[cfg(target_os = "windows")]
     {
-        Command::new("cmd")
-            .args(["/C", "start", "cmd", "/K", &command])
+        use std::os::windows::process::CommandExt;
+
+        Command::new("powershell.exe")
+            .args(["-NoLogo", "-NoProfile", "-NoExit", "-Command", &command])
+            .creation_flags(0x00000010)
             .spawn()?;
         Ok(())
     }
@@ -130,6 +133,7 @@ fn desktop_api_router(app: AppHandle) -> Router {
             "/__byok-api__/api/desktop/open-external-url",
             post(open_external_url_handler),
         )
+        .merge(crate::hosts::router())
         .layer(Extension(app))
 }
 
@@ -142,15 +146,14 @@ fn create_main_window(
         .expect("local frontend URL");
     let builder = WebviewWindowBuilder::new(app, MAIN_WINDOW_LABEL, WebviewUrl::External(url))
         .title("Cursor Way")
-        // Tauri's inner size excludes the Windows frame; these values produce
-        // the same 322 x 668 outer workbench as the legacy Go window.
-        .inner_size(306.0, 659.0)
-        .min_inner_size(306.0, 659.0)
+        .inner_size(340.0, 635.0)
+        .min_inner_size(340.0, 635.0)
+        .max_inner_size(340.0, 635.0)
         .center()
         .background_color(Color(20, 20, 20, 255))
         .decorations(cfg!(target_os = "macos"))
         .shadow(true)
-        .resizable(true)
+        .resizable(false)
         .maximizable(false)
         .visible(false);
 

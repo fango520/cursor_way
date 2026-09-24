@@ -8,6 +8,131 @@
   padding: 14px 16px;
 }
 
+.panel {
+  display: grid;
+  gap: 16px;
+}
+
+.compactPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.compactToolbar {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--vscode-sideBar-border);
+
+  > div {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  strong {
+    color: var(--vscode-foreground);
+    font-size: type.$font-size-xs;
+  }
+
+  small {
+    color: var(--vscode-descriptionForeground);
+    font-size: type.$font-size-2xs;
+  }
+}
+
+.compactList {
+  display: flex;
+  flex-direction: column;
+}
+
+.compactItem,
+.compactRunMode {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr);
+  gap: 8px;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--vscode-sideBar-border);
+}
+
+.compactItemContent,
+.compactRunMode > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.compactItemHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+
+  strong {
+    min-width: 0;
+    color: var(--vscode-foreground);
+    font-size: type.$font-size-xs;
+  }
+
+  span {
+    flex: 0 0 auto;
+    color: var(--vscode-descriptionForeground);
+    font-size: type.$font-size-2xs;
+  }
+}
+
+.compactItem p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-2xs;
+  line-height: 1.4;
+}
+
+.compactItem small,
+.compactRunMode small {
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-2xs;
+  line-height: 1.4;
+}
+
+.statusDot {
+  width: 6px;
+  height: 6px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--vscode-descriptionForeground);
+}
+
+.compactItem[data-status="success"] .statusDot,
+.compactRunMode[data-status="success"] .statusDot {
+  background: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.compactItem[data-status="warning"] .statusDot,
+.compactRunMode[data-status="warning"] .statusDot {
+  background: var(--vscode-testing-iconQueued, #cca700);
+}
+
+.compactItem[data-status="error"] .statusDot {
+  background: var(--vscode-testing-iconFailed, #f14c4c);
+}
+
+.compactRunMode {
+  border-bottom: 0;
+
+  strong {
+    color: var(--vscode-foreground);
+    font-size: type.$font-size-xs;
+  }
+}
+
 .empty {
   color: var(--vscode-descriptionForeground);
   font-size: type.$font-size-xs;

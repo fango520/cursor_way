@@ -19,6 +19,9 @@ use super::{
 };
 
 const DEFAULT_MAX_OUTPUT_TOKENS: u64 = 65_000;
+// Sub2API and other Anthropic-compatible gateways commonly require the
+// Claude Code identity headers in addition to the native x-api-key header.
+const CLAUDE_CODE_USER_AGENT: &str = "claude-cli/2.1.179 (external, cli)";
 
 pub struct AnthropicProvider {
     client: reqwest::Client,
@@ -73,7 +76,9 @@ impl Provider for AnthropicProvider {
                 let tool_count = request.prompt.tools.len();
                 body["tools"] = json!(request.prompt.tools.iter().enumerate().map(|(index, tool)| {
                     let mut value = json!({
-                        "name": tool.name, "description": tool.description, "input_schema": tool.parameters
+                        "name": tool.name,
+                        "description": tool.description,
+                        "input_schema": anthropic_input_schema(&tool.parameters),
                     });
                     if index + 1 == tool_count {
                         value["cache_control"] = json!({"type": "ephemeral"});
@@ -93,7 +98,10 @@ impl Provider for AnthropicProvider {
             let attempt = send_once(
                 "Anthropic",
                 || client.post(&config.request_url)
-                    .header("x-api-key", &config.api_key).header("anthropic-version", "2023-06-01")
+                    .header("x-api-key", compatible_api_key(&config.api_key))
+                    .header("authorization", format!("Bearer {}", compatible_api_key(&config.api_key)))
+                    .header("anthropic-version", "2023-06-01")
+                    .header("user-agent", CLAUDE_CODE_USER_AGENT)
                     .headers(config.custom_headers.clone())
                     .json(&body),
                 &cancellation,
@@ -272,6 +280,84 @@ impl Provider for AnthropicProvider {
             }
         })
     }
+}
+
+fn compatible_api_key(value: &str) -> &str {
+    let value = value.trim();
+    if value.len() >= 7 && value[..7].eq_ignore_ascii_case("bearer ") {
+        &value[7..]
+    } else {
+        value
+    }
+}
+
+/// Bedrock-backed Anthropic gateways reject union keywords at the root of a
+/// tool schema. Cursor MCP descriptors can legally use object-only oneOf,
+/// anyOf, or allOf at that position, so flatten only the provider-facing copy
+/// while keeping the original descriptor for MCP execution.
+fn anthropic_input_schema(parameters: &Value) -> Value {
+    let Some(root) = parameters.as_object() else {
+        return parameters.clone();
+    };
+    let union_keys = ["oneOf", "anyOf", "allOf"];
+    let mut schema = root.clone();
+    let mut properties = schema
+        .remove("properties")
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default();
+    let mut has_union = false;
+    let mut required = schema
+        .remove("required")
+        .and_then(|value| value.as_array().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|value| value.as_str().map(str::to_owned))
+        .collect::<Vec<_>>();
+
+    for key in union_keys {
+        let Some(Value::Array(branches)) = schema.remove(key) else {
+            continue;
+        };
+        has_union = true;
+        for branch in branches {
+            let Some(branch) = branch.as_object() else {
+                continue;
+            };
+            if let Some(branch_properties) = branch.get("properties").and_then(Value::as_object) {
+                for (name, value) in branch_properties {
+                    properties
+                        .entry(name.clone())
+                        .or_insert_with(|| value.clone());
+                }
+            }
+            if key == "allOf" {
+                if let Some(branch_required) = branch.get("required").and_then(Value::as_array) {
+                    required.extend(
+                        branch_required
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned),
+                    );
+                }
+            }
+        }
+    }
+
+    if !has_union {
+        return parameters.clone();
+    }
+
+    schema.insert("type".into(), Value::String("object".into()));
+    schema.insert("properties".into(), Value::Object(properties));
+    if !required.is_empty() {
+        required.sort();
+        required.dedup();
+        schema.insert(
+            "required".into(),
+            Value::Array(required.into_iter().map(Value::String).collect()),
+        );
+    }
+    Value::Object(schema)
 }
 
 fn close_anthropic_block(
@@ -505,6 +591,57 @@ fn anthropic_usage(value: &Value) -> Usage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compatible_api_key_removes_bearer_prefix() {
+        assert_eq!(compatible_api_key("secret"), "secret");
+        assert_eq!(compatible_api_key("Bearer secret"), "secret");
+        assert_eq!(compatible_api_key(" bearer secret "), "secret");
+        assert_eq!(compatible_api_key("BEARER secret"), "secret");
+    }
+
+    #[test]
+    fn anthropic_schema_flattens_root_unions_for_bedrock() {
+        let schema = serde_json::json!({
+            "type": "object",
+            "oneOf": [
+                {
+                    "type": "object",
+                    "properties": {"path": {"type": "string"}},
+                    "required": ["path"]
+                },
+                {
+                    "type": "object",
+                    "properties": {"uri": {"type": "string"}},
+                    "required": ["uri"]
+                }
+            ]
+        });
+
+        let normalized = anthropic_input_schema(&schema);
+        assert_eq!(normalized["type"], "object");
+        assert!(normalized.get("oneOf").is_none());
+        assert!(normalized["properties"].get("path").is_some());
+        assert!(normalized["properties"].get("uri").is_some());
+        assert!(normalized.get("required").is_none());
+    }
+
+    #[test]
+    fn anthropic_schema_preserves_nested_unions_and_regular_schemas() {
+        let nested = serde_json::json!({
+            "type": "object",
+            "properties": {
+                "value": {"anyOf": [{"type": "string"}, {"type": "number"}]}
+            }
+        });
+        assert_eq!(anthropic_input_schema(&nested), nested);
+
+        let regular = serde_json::json!({
+            "type": "object",
+            "properties": {"path": {"type": "string"}}
+        });
+        assert_eq!(anthropic_input_schema(&regular), regular);
+    }
 
     #[test]
     fn cached_tokens_are_included_once_in_anthropic_context_input() {

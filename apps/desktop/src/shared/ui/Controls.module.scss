@@ -3,12 +3,35 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 11px;
-  color: var(--vscode-button-foreground);
-  background: var(--vscode-button-background);
-  border: 0;
+  padding: 0 12px;
+  color: #07140d;
+  background: #18bf6f;
+  border: 1px solid #18bf6f;
   border-radius: 5px;
-  &:disabled { opacity: .5; cursor: not-allowed; }
+  font-weight: 500;
+  transition: background-color 0.15s ease, opacity 0.15s ease, transform 0.1s ease, filter 0.15s ease;
+
+  &:hover:not(:disabled) {
+    background: #20cf7c;
+    border-color: #20cf7c;
+    filter: none;
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.98);
+    filter: brightness(0.92);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #18bf6f;
+    outline-offset: 1px;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
 }
 
 .secondary {
@@ -17,14 +40,35 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 0 9px;
-  color: var(--vscode-input-foreground);
-  background: var(--vscode-input-background);
-  border: 1px solid var(--vscode-input-border, var(--vscode-sideBar-border));
-  border-radius: 6px;
+  padding: 0 10px;
+  color: var(--vscode-input-foreground, #e5e7eb);
+  background: var(--vscode-input-background, #22252a);
+  border: 1px solid var(--vscode-input-border, #363a42);
+  border-radius: 5px;
   white-space: nowrap;
-  &:hover { background: var(--vscode-list-hoverBackground); }
-  &:disabled { opacity: .5; cursor: not-allowed; }
+  font-weight: 500;
+  transition: all 0.15s ease;
+
+  &:hover:not(:disabled) {
+    background: var(--vscode-list-hoverBackground, #2d323a);
+    border-color: color-mix(in srgb, var(--vscode-foreground) 24%, transparent);
+  }
+
+  &:active:not(:disabled) {
+    transform: scale(0.98);
+    filter: brightness(0.92);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #18bf6f;
+    outline-offset: 1px;
+  }
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
 }
 
 .small {

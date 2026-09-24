@@ -66,6 +66,9 @@ pub(super) fn stored_data(value: serde_json::Value) -> serde_json::Value {
                 .into_iter()
                 .filter_map(|(key, value)| {
                     let normalized = key.to_ascii_lowercase();
+                    if matches!(normalized.as_str(), "help_url" | "purchase_url") {
+                        return public_business_url(&key, &value);
+                    }
                     if matches!(
                         normalized.as_str(),
                         "access_token"
@@ -97,6 +100,9 @@ pub(super) fn public_data(value: &serde_json::Value) -> serde_json::Value {
                 .iter()
                 .filter_map(|(key, value)| {
                     let normalized = key.to_ascii_lowercase();
+                    if matches!(normalized.as_str(), "help_url" | "purchase_url") {
+                        return public_business_url(key, value);
+                    }
                     if normalized == "model_groups" {
                         return Some((key.clone(), public_model_groups(value)));
                     }
@@ -112,8 +118,6 @@ pub(super) fn public_data(value: &serde_json::Value) -> serde_json::Value {
                             | "api_key"
                             | "api_key_encrypted"
                             | "encrypted_api_key"
-                            | "purchase_url"
-                            | "help_url"
                             | "download_url"
                             | "latest_version"
                             | "force_update"
@@ -143,9 +147,28 @@ fn public_agent(value: &serde_json::Value) -> serde_json::Value {
             "announcement" | "after_sale_detail" | "announcement_title" | "notice_title"
         ) {
             result.insert(key.clone(), value.clone());
+        } else if matches!(normalized.as_str(), "help_url" | "purchase_url") {
+            if let Some((key, value)) = public_business_url(key, value) {
+                result.insert(key, value);
+            }
         }
     }
     serde_json::Value::Object(result)
+}
+
+fn public_business_url(
+    key: &str,
+    value: &serde_json::Value,
+) -> Option<(String, serde_json::Value)> {
+    let url = value.as_str()?.trim();
+    let parsed = url::Url::parse(url).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return None;
+    }
+    Some((
+        key.to_string(),
+        serde_json::Value::String(parsed.to_string()),
+    ))
 }
 
 fn public_model_groups(value: &serde_json::Value) -> serde_json::Value {
@@ -394,13 +417,14 @@ mod tests {
     }
 
     #[test]
-    fn public_license_data_drops_external_agent_links_and_identity() {
+    fn public_license_data_keeps_server_business_links_only() {
         let data = serde_json::json!({
             "agent": {
                 "announcement": "公告",
                 "after_sale_detail": "售后",
                 "help_url": "https://example.invalid/help",
                 "purchase_url": "https://example.invalid/buy",
+                "bad_url": "javascript:alert(1)",
                 "username": "author"
             },
             "help_url": "https://example.invalid/help",
@@ -411,7 +435,9 @@ mod tests {
         let serialized = public_data(&data).to_string();
         assert!(serialized.contains("公告"));
         assert!(serialized.contains("售后"));
-        assert!(!serialized.contains("example.invalid"));
+        assert!(serialized.contains("https://example.invalid/help"));
+        assert!(serialized.contains("https://example.invalid/buy"));
+        assert!(!serialized.contains("javascript:alert"));
         assert!(!serialized.contains("author"));
     }
 }

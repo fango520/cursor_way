@@ -62,6 +62,26 @@ pub struct UnbindInput {
     pub code: String,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+pub struct UsageRecordsInput {
+    #[serde(default)]
+    pub page: u32,
+    #[serde(default)]
+    pub page_size: u32,
+    #[serde(default)]
+    pub snapshot_id: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct UsageRecordsPage {
+    pub items: Vec<serde_json::Value>,
+    pub total: u64,
+    pub page: u32,
+    pub page_size: u32,
+    pub summary: serde_json::Value,
+    pub snapshot_id: String,
+}
+
 #[derive(Default, Deserialize, Serialize)]
 struct StoredState {
     protocol_version: u8,
@@ -96,7 +116,11 @@ struct RemoteEnvelope {
 }
 
 enum LicenseFailure {
-    Api { code: String, message: String },
+    Api {
+        code: String,
+        message: String,
+        retry_after_secs: Option<u64>,
+    },
     Local(Error),
 }
 
@@ -197,6 +221,127 @@ impl LicenseService {
         }
         self.save(&state, &secret)?;
         Ok(public_status(&state))
+    }
+
+    pub async fn usage_records(&self, input: UsageRecordsInput) -> Result<UsageRecordsPage> {
+        let _operation = self.operation.lock().await;
+        let mut state = self.load_state()?;
+        let mut secret = self.load_secret(&state)?;
+        if secret.access_token.is_empty() {
+            return Err(Error::Config("请先激活授权".into()));
+        }
+        let key_pair = self.key_pair(&secret)?;
+        if token_expires_soon(state.access_token_expires_at.as_deref()) {
+            self.refresh(&mut state, &mut secret, &key_pair).await?;
+        }
+
+        let page = input.page.clamp(1, 100_000);
+        let page_size = input.page_size.clamp(1, 100);
+        let snapshot_id = input.snapshot_id.trim().to_string();
+        let page_text = page.to_string();
+        let page_size_text = page_size.to_string();
+        let mut refresh_retried = false;
+        let mut rate_limit_retries = 0;
+        let data = loop {
+            let access_token = secret.access_token.clone();
+            let payload = serde_json::json!({
+                "access_token": access_token,
+                "license_token": access_token,
+                "device_id": state.device_id,
+                "sync_mode": "snapshot",
+                "after_seq": 0,
+                "snapshot_id": snapshot_id,
+                "page": page,
+                "page_size": page_size,
+                "app_version": self.app_version,
+                "platform": std::env::consts::OS,
+            });
+            let signature_parts = [
+                access_token.as_str(),
+                state.device_id.as_str(),
+                "snapshot",
+                "0",
+                snapshot_id.as_str(),
+                page_text.as_str(),
+                page_size_text.as_str(),
+                self.app_version.as_str(),
+                std::env::consts::OS,
+                "",
+                "",
+                "",
+                "",
+                "",
+            ];
+            match self
+                .request(
+                    &key_pair,
+                    "/license/usage-records",
+                    payload,
+                    Some(&access_token),
+                    &signature_parts,
+                )
+                .await
+            {
+                Ok(data) => break data,
+                Err(LicenseFailure::Api { code, .. }) if code == "1021" && !refresh_retried => {
+                    refresh_retried = true;
+                    self.refresh(&mut state, &mut secret, &key_pair).await?;
+                }
+                Err(LicenseFailure::Api {
+                    code,
+                    retry_after_secs,
+                    ..
+                }) if code == "429" && rate_limit_retries < 3 => {
+                    rate_limit_retries += 1;
+                    tokio::time::sleep(Duration::from_secs(retry_after_secs.unwrap_or(1).max(1)))
+                        .await;
+                }
+                Err(error) => return Err(error.into_error()),
+            }
+        };
+
+        self.save(&state, &secret)?;
+        let object = data
+            .as_object()
+            .ok_or_else(|| Error::Provider("授权服务使用明细响应格式无效".into()))?;
+        let items: Vec<serde_json::Value> = object
+            .get("items")
+            .and_then(serde_json::Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|item| public_data(&item))
+            .collect();
+        let total = json_u64(object.get("total"))
+            .unwrap_or(items.len() as u64)
+            .max(items.len() as u64);
+        let response_page = json_u64(object.get("page"))
+            .and_then(|value| u32::try_from(value).ok())
+            .filter(|value| *value > 0)
+            .unwrap_or(page);
+        let response_page_size =
+            json_u64(object.get("page_size").or_else(|| object.get("pageSize")))
+                .and_then(|value| u32::try_from(value).ok())
+                .filter(|value| *value > 0)
+                .unwrap_or(page_size);
+        let response_snapshot_id = object
+            .get("sync")
+            .and_then(serde_json::Value::as_object)
+            .and_then(|sync| sync.get("snapshot_id").or_else(|| sync.get("snapshotId")))
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(&snapshot_id)
+            .to_string();
+
+        Ok(UsageRecordsPage {
+            items,
+            total,
+            page: response_page,
+            page_size: response_page_size,
+            summary: public_data(object.get("summary").unwrap_or(&serde_json::Value::Null)),
+            snapshot_id: response_snapshot_id,
+        })
     }
 
     pub async fn logout(&self) -> Result<LicenseStatus> {
@@ -511,6 +656,10 @@ impl LicenseService {
             .map_err(|error| LicenseFailure::Local(error.into()))?;
         let status = response.status();
         let headers = response.headers().clone();
+        let retry_after_secs = headers
+            .get(header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.trim().parse::<u64>().ok());
         let body = response
             .bytes()
             .await
@@ -531,6 +680,8 @@ impl LicenseService {
             return Err(LicenseFailure::Api {
                 code: status.as_u16().to_string(),
                 message: format!("{}{retry_after}", http_message(status)),
+                retry_after_secs: (status == StatusCode::TOO_MANY_REQUESTS)
+                    .then_some(retry_after_secs.unwrap_or(1)),
             });
         }
         verify_response(&headers, &body, request_id).map_err(LicenseFailure::Local)?;
@@ -539,6 +690,7 @@ impl LicenseService {
         let code = json_code(&envelope.code);
         if !status.is_success() || code != "1" {
             return Err(LicenseFailure::Api {
+                retry_after_secs: (code == "429").then_some(retry_after_secs.unwrap_or(1)),
                 code: if code.is_empty() {
                     status.as_u16().to_string()
                 } else {
@@ -773,6 +925,18 @@ fn string_value(value: Option<&serde_json::Value>) -> Option<String> {
 
 fn number_value(value: Option<&serde_json::Value>) -> Option<u64> {
     value.and_then(serde_json::Value::as_u64)
+}
+
+fn json_u64(value: Option<&serde_json::Value>) -> Option<u64> {
+    value.and_then(|value| {
+        value.as_u64().or_else(|| {
+            value
+                .as_str()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .and_then(|value| value.parse().ok())
+        })
+    })
 }
 
 fn header_value<'a>(headers: &'a reqwest::header::HeaderMap, name: &str) -> &'a str {

@@ -143,6 +143,10 @@ pub fn api_router(service: ControlService) -> Router {
                 .delete(plugins::cancel_runtime_initialization),
         )
         .route(
+            "/__byok-api__/api/plugins/runtime/reset",
+            post(plugins::reset_runtime),
+        )
+        .route(
             "/__byok-api__/api/plugins/oauth/{session_id}/poll",
             post(plugins::oauth_poll),
         )
@@ -243,6 +247,10 @@ pub fn api_router(service: ControlService) -> Router {
         .route("/__byok-api__/api/license/sync", post(license::sync))
         .route("/__byok-api__/api/license/logout", post(license::logout))
         .route("/__byok-api__/api/license/unbind", post(license::unbind))
+        .route(
+            "/__byok-api__/api/license/usage-records",
+            post(license::usage_records),
+        )
         .with_state(service)
         .layer(desktop_cors())
 }

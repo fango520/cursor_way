@@ -2,7 +2,7 @@
 use axum::{extract::State, Json};
 
 use crate::{
-    license::{ActivateInput, LicenseStatus, UnbindInput},
+    license::{ActivateInput, LicenseStatus, UnbindInput, UsageRecordsInput, UsageRecordsPage},
     Result,
 };
 
@@ -32,4 +32,11 @@ pub async fn unbind(
     Json(input): Json<UnbindInput>,
 ) -> Result<Json<LicenseStatus>> {
     Ok(Json(service.unbind_license(&input.code).await?))
+}
+
+pub async fn usage_records(
+    State(service): State<ControlService>,
+    Json(input): Json<UsageRecordsInput>,
+) -> Result<Json<UsageRecordsPage>> {
+    Ok(Json(service.license_usage_records(input).await?))
 }

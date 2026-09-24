@@ -381,6 +381,10 @@ impl PluginStateStore {
         self.data.clear(plugin_id).await
     }
 
+    pub async fn clear_all(&self) -> Result<()> {
+        self.data.clear_all().await
+    }
+
     async fn save_resources(
         &self,
         plugin_id: &str,
@@ -493,5 +497,44 @@ mod tests {
         assert_eq!(models.len(), 1);
         assert!(models[0].images);
         assert_eq!(models[0].private_data["reasoningEfforts"][0], "low");
+    }
+
+    #[tokio::test]
+    async fn clears_all_plugin_data_and_remains_writable() {
+        let (_root, store) = store();
+        store
+            .data
+            .update("dev.one", "settings", &serde_json::json!({"value": 1}))
+            .await
+            .unwrap();
+        store
+            .data
+            .update("dev.two", "settings", &serde_json::json!({"value": 2}))
+            .await
+            .unwrap();
+
+        store.clear_all().await.unwrap();
+
+        assert!(store
+            .data
+            .read("dev.one", "settings")
+            .await
+            .unwrap()
+            .is_null());
+        assert!(store
+            .data
+            .read("dev.two", "settings")
+            .await
+            .unwrap()
+            .is_null());
+        store
+            .data
+            .update("dev.one", "settings", &serde_json::json!({"value": 3}))
+            .await
+            .unwrap();
+        assert_eq!(
+            store.data.read("dev.one", "settings").await.unwrap()["value"],
+            3
+        );
     }
 }

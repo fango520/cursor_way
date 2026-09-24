@@ -158,3 +158,9 @@ pub async fn cancel_runtime_initialization(
 ) -> Result<Json<PluginRuntimeStatus>> {
     Ok(Json(service.cancel_plugin_runtime_initialization()))
 }
+
+pub async fn reset_runtime(
+    State(service): State<ControlService>,
+) -> Result<Json<PluginRuntimeStatus>> {
+    Ok(Json(service.reset_plugins().await?))
+}

@@ -11,7 +11,17 @@ use super::CheckpointBuilder;
 impl CheckpointBuilder {
     pub async fn import_prefetched(&self, blobs: &[pb::PreFetchedBlob]) -> Result<()> {
         for blob in blobs {
-            let expected = BlobId::from_bytes(&blob.id)?;
+            let expected = match BlobId::from_bytes(&blob.id) {
+                Ok(id) => id,
+                Err(error) => {
+                    // Newer Cursor clients occasionally send an inline payload
+                    // in this field instead of a 32-byte CAS id. It is not
+                    // needed when the request can be compiled from its normal
+                    // conversation state, so keep the run usable and continue.
+                    tracing::warn!(byte_count = blob.id.len(), %error, "ignoring malformed prefetched BlobID");
+                    continue;
+                }
+            };
             let actual = self.store.put_blob(&blob.value, &[]).await?;
             if expected != actual {
                 return Err(Error::Protocol(format!(

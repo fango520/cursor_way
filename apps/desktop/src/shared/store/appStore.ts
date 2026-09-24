@@ -188,6 +188,19 @@ export const appStore = {
       return null;
     }
   },
+  async resetPluginRuntime() {
+    update({ cursorBusy: true, error: null, plugins: [] });
+    try {
+      const pluginRuntime = await api.resetPluginRuntime();
+      update({ pluginRuntime });
+      return pluginRuntime;
+    } catch (cause) {
+      update({ error: cause instanceof Error ? cause.message : String(cause) });
+      return null;
+    } finally {
+      update({ cursorBusy: false });
+    }
+  },
   setLicense(license: LicenseStatus) {
     update({ license });
   },

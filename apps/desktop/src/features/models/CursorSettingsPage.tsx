@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api, configuredPluginModels, type Model, type ModelInput } from "../../shared/api";
 import { CursorCaGate, CursorCaProvider, CursorModelGate, CursorModelProvider } from "./CursorGates";
 import { CursorModelCards, cursorModelGroups, type CursorModelGroup, type CursorModelGrouping } from "./CursorModelCards";
@@ -23,6 +23,7 @@ import { appStore, useAppStore } from "../../shared/store/appStore";
 export function CursorSettingsPage() {
   const { models, cursorHarness, cursorBusy, plugins } = useAppStore();
   const navigate = useNavigate();
+  const location = useLocation();
   const message = useMessage();
   const [draft, setDraft] = useState<CursorModelDraft | null>(null);
   const [editing, setEditing] = useState<Model | null>(null);
@@ -31,6 +32,7 @@ export function CursorSettingsPage() {
   const [waitingForCaRefresh, setWaitingForCaRefresh] = useState(false);
   const [deleting, setDeleting] = useState<Model | null>(null);
   const [confirmDisableTakeover, setConfirmDisableTakeover] = useState(false);
+  const [confirmRestartCursor, setConfirmRestartCursor] = useState(false);
   const [testingModelHashes, setTestingModelHashes] = useState<Set<string>>(() => new Set());
   const [modelTestResults, setModelTestResults] = useState<Map<string, CursorModelTestState>>(() => new Map());
   const [savingAndTesting, setSavingAndTesting] = useState(false);
@@ -56,6 +58,12 @@ export function CursorSettingsPage() {
   const canGroupByType = typeGroups.length > 1;
 
   useEffect(() => {
+    if (location.pathname === "/harness/cursor" && cursorHarness?.restart_required && cursorHarness.cursor_running) {
+      setConfirmRestartCursor(true);
+    }
+  }, [cursorHarness?.restart_required, cursorHarness?.cursor_running, location.pathname]);
+
+  useEffect(() => {
     if ((grouping === "provider" && !canGroupByProvider) || (grouping === "type" && !canGroupByType)) {
       setGrouping("flat");
     }
@@ -68,6 +76,23 @@ export function CursorSettingsPage() {
   const initializeCa = async () => {
     const status = await appStore.initializeCursorCa();
     if (status?.ca === "untrusted" && status.ca_install_command) setCaCommand(status.ca_install_command);
+  };
+
+  const enableCursor = async (restartCursor = false) => {
+    if (!restartCursor && cursorHarness?.cursor_running && !cursorHarness.settings_applied) {
+      setConfirmRestartCursor(true);
+      return;
+    }
+    const next = await appStore.setCursorEnabled(true, restartCursor);
+    if (!next) {
+      message(appStore.getSnapshot().error || t("服务状态更新失败"), { duration: 5_000 });
+      return;
+    }
+    if (next.restart_required && !restartCursor) {
+      setConfirmRestartCursor(true);
+      return;
+    }
+    message(t("Cursor 服务已启动"));
   };
   const openNew = () => {
     const next = emptyCursorModelDraft();
@@ -288,7 +313,7 @@ export function CursorSettingsPage() {
             disabled={cursorBusy || (!cursorTakenOver && !caReady)}
             label={takeoverLabel}
             onChange={(enabled) => {
-              if (enabled) void appStore.setCursorEnabled(true);
+              if (enabled) void enableCursor();
               else setConfirmDisableTakeover(true);
             }}
           />
@@ -315,6 +340,20 @@ export function CursorSettingsPage() {
       }}
     >
       <p>{t("关闭后将移除 Cursor 本地代理配置。如果你需要登陆官方账号，通常不需要关闭操作，推荐直接登陆你的账号即可(byok模型与官方账号的模型已支持无缝衔接)，是否继续关闭并清理代理？")}</p>
+    </ConfirmDialog>
+    <ConfirmDialog
+      open={confirmRestartCursor}
+      title={t("启动服务需要重启 Cursor")}
+      busy={cursorBusy}
+      cancelLabel={t("稍后重启")}
+      confirmLabel={t("重启 Cursor 并启动服务")}
+      onCancel={() => setConfirmRestartCursor(false)}
+      onConfirm={() => {
+        setConfirmRestartCursor(false);
+        void enableCursor(true);
+      }}
+    >
+      <p>{t("检测到 Cursor 当前正在运行。为了让新的代理配置生效，需要重启 Cursor。请先保存工作；确认后会请求 Cursor 正常关闭，再自动重新打开。不会强制结束进程。")}</p>
     </ConfirmDialog>
     <Modal fullHeight open={draft !== null} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || savingAndTesting} onClose={() => { if (editing && editorTesting) void cancelModelTest(editing.model_hash); setDraft(null); setEditing(null); }} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || savingAndTesting} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>

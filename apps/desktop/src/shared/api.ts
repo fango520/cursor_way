@@ -105,6 +105,8 @@ export interface CursorHarnessStatus {
   settings_applied: boolean;
   proxy_url: string | null;
   ca_install_command: string | null;
+  cursor_running: boolean;
+  restart_required: boolean;
 }
 
 export interface PortSettings {
@@ -657,7 +659,7 @@ export const api = {
     const { writeText } = await import("@tauri-apps/plugin-clipboard-manager");
     await writeText(text);
   },
-  setCursorEnabled: (enabled: boolean) => request<CursorHarnessStatus>("/harness/cursor/enabled", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  setCursorEnabled: (enabled: boolean, restartCursor = false) => request<CursorHarnessStatus>("/harness/cursor/enabled", { method: "PUT", body: JSON.stringify({ enabled, restart_cursor: restartCursor }) }),
   calls: () => request<LlmCall[]>("/llm-calls?limit=200"),
   call: (id: string) => request<CallDetail>(`/llm-calls/${encodeURIComponent(id)}`),
   openCallDetails: async (id: string) => {

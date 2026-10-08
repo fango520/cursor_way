@@ -62,6 +62,8 @@ pub struct CursorHarnessStatus {
     pub settings_applied: bool,
     pub proxy_url: Option<String>,
     pub ca_install_command: Option<String>,
+    pub cursor_running: bool,
+    pub restart_required: bool,
 }
 
 pub use run_mode::CursorRunModeStatus;
@@ -69,6 +71,8 @@ pub use run_mode::CursorRunModeStatus;
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct SetEnabled {
     pub enabled: bool,
+    #[serde(default)]
+    pub restart_cursor: bool,
 }
 
 #[derive(Clone)]
@@ -83,6 +87,7 @@ struct Inner {
     backend_addr: RwLock<Option<SocketAddr>>,
     tab_mode: Arc<RwLock<TabMode>>,
     proxy: Mutex<ProxyRuntime>,
+    restart_required: RwLock<bool>,
 }
 
 impl CursorHarness {
@@ -95,6 +100,7 @@ impl CursorHarness {
                 backend_addr: RwLock::new(None),
                 tab_mode: Arc::new(RwLock::new(TabMode::default())),
                 proxy: Mutex::new(ProxyRuntime::default()),
+                restart_required: RwLock::new(false),
             }),
         })
     }
@@ -116,11 +122,27 @@ impl CursorHarness {
         let configured_models = models.len();
         let enabled_models = configured_models;
         let ca = self.inner.ca.state()?;
+        let cursor_running = process::cursor_running().await?;
         if self.inner.store.cursor_takeover_enabled().await?
             && matches!(ca, CaState::Ready)
             && self.inner.backend_addr.read().is_some()
         {
-            self.enable().await?;
+            if cursor_running {
+                let proxy = self.inner.proxy.lock().await;
+                let settings_applied = proxy
+                    .url()
+                    .as_deref()
+                    .map(settings::settings_match)
+                    .transpose()?
+                    .unwrap_or(false);
+                if !settings_applied {
+                    *self.inner.restart_required.write() = true;
+                } else {
+                    *self.inner.restart_required.write() = false;
+                }
+            } else {
+                self.enable(false).await?;
+            }
         }
         let proxy = self.inner.proxy.lock().await;
         let proxy_url = proxy.url();
@@ -143,6 +165,8 @@ impl CursorHarness {
             settings_applied,
             proxy_url,
             ca_install_command: self.inner.ca.install_command(),
+            cursor_running,
+            restart_required: *self.inner.restart_required.read(),
         })
     }
 
@@ -159,10 +183,14 @@ impl CursorHarness {
         self.status().await
     }
 
-    pub async fn set_enabled(&self, enabled: bool) -> Result<CursorHarnessStatus> {
+    pub async fn set_enabled(
+        &self,
+        enabled: bool,
+        restart_cursor: bool,
+    ) -> Result<CursorHarnessStatus> {
         if enabled {
             self.inner.store.set_cursor_takeover_enabled(true).await?;
-            self.enable().await?;
+            self.enable(restart_cursor).await?;
         } else {
             self.inner.store.set_cursor_takeover_enabled(false).await?;
             self.disable().await?;
@@ -176,7 +204,7 @@ impl CursorHarness {
         Ok(saved)
     }
 
-    async fn enable(&self) -> Result<()> {
+    async fn enable(&self, restart_cursor: bool) -> Result<()> {
         if !matches!(self.inner.ca.state()?, CaState::Ready) {
             return Err(Error::Config(
                 "initialize and trust the CA before enabling Cursor".into(),
@@ -187,20 +215,29 @@ impl CursorHarness {
             .backend_addr
             .read()
             .ok_or_else(|| Error::Config("desktop management server is not ready".into()))?;
+        let cursor_was_running = process::cursor_running().await?;
         let mut proxy = self.inner.proxy.lock().await;
-        let settings_applied = proxy
+        let settings_applied_before = proxy
             .url()
             .as_deref()
             .map(settings::settings_match)
             .transpose()?
             .unwrap_or(false);
-        if !settings_applied {
-            process::terminate_cursor().await?;
-        }
         if proxy.running() {
             if let Some(url) = proxy.url() {
-                apply_cursor_configuration(&url).await?;
+                if settings_applied_before {
+                    *self.inner.restart_required.write() = false;
+                    return Ok(());
+                }
+                if !self
+                    .apply_configuration_safely(&url, cursor_was_running, restart_cursor)
+                    .await?
+                {
+                    *self.inner.restart_required.write() = true;
+                    return Ok(());
+                }
             }
+            *self.inner.restart_required.write() = false;
             return Ok(());
         }
         let ca = self.inner.ca.load()?;
@@ -218,16 +255,51 @@ impl CursorHarness {
             proxy.stop().await;
             return Err(error);
         }
-        if let Err(error) = apply_cursor_configuration(&url).await {
-            proxy.stop().await;
+        let applied = match self
+            .apply_configuration_safely(&url, cursor_was_running, restart_cursor)
+            .await
+        {
+            Ok(applied) => applied,
+            Err(error) => {
+                proxy.stop().await;
+                return Err(error);
+            }
+        };
+        if !applied {
+            *self.inner.restart_required.write() = true;
+            return Ok(());
+        }
+        *self.inner.restart_required.write() = false;
+        Ok(())
+    }
+
+    async fn apply_configuration_safely(
+        &self,
+        proxy_url: &str,
+        cursor_was_running: bool,
+        restart_cursor: bool,
+    ) -> Result<bool> {
+        if !cursor_was_running {
+            apply_cursor_configuration(proxy_url).await?;
+            return Ok(true);
+        }
+        if !restart_cursor {
+            return Ok(false);
+        }
+
+        let executable = process::close_cursor_for_restart().await?;
+        if let Err(error) = apply_cursor_configuration(proxy_url).await {
+            let _ = process::reopen_cursor_after_restart(executable).await;
             return Err(error);
         }
-        Ok(())
+        process::reopen_cursor_after_restart(executable).await?;
+        Ok(true)
     }
 
     pub async fn disable(&self) -> Result<()> {
         settings::clear_proxy_settings()?;
         self.inner.proxy.lock().await.stop().await;
+        *self.inner.restart_required.write() = false;
         Ok(())
     }
 }

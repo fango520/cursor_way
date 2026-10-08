@@ -83,6 +83,8 @@ let harnessStatus: CursorHarnessStatus = {
   settings_applied: true,
   proxy_url: "http://127.0.0.1:54321",
   ca_install_command: null,
+  cursor_running: true,
+  restart_required: false,
 };
 
 let detailed = true;
@@ -220,11 +222,14 @@ export function installDemoApi() {
     if (path === "/harness/cursor/ca/initialize") return json(harnessStatus);
     if (path === "/harness/cursor/enabled") {
       const enabled = Boolean((body as { enabled?: unknown } | null)?.enabled);
+      const restartCursor = Boolean((body as { restart_cursor?: unknown } | null)?.restart_cursor);
+      const settingsApplied = enabled && (restartCursor || !harnessStatus.cursor_running);
       harnessStatus = {
         ...harnessStatus,
-        integration: enabled ? "enabled" : "disabled",
-        settings_applied: enabled,
+        integration: !enabled ? "disabled" : settingsApplied ? "enabled" : "degraded",
+        settings_applied: settingsApplied,
         proxy_url: enabled ? "http://127.0.0.1:54321" : null,
+        restart_required: enabled && !restartCursor ? harnessStatus.cursor_running : false,
       };
       return json(harnessStatus);
     }

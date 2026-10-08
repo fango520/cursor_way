@@ -28,5 +28,9 @@ pub async fn set_enabled(
     State(service): State<ControlService>,
     Json(input): Json<SetEnabled>,
 ) -> Result<Json<CursorHarnessStatus>> {
-    Ok(Json(service.set_cursor_enabled(input.enabled).await?))
+    Ok(Json(
+        service
+            .set_cursor_enabled(input.enabled, input.restart_cursor)
+            .await?,
+    ))
 }

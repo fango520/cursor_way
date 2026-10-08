@@ -514,6 +514,7 @@
 }
 
 .progressBar {
+  display: block;
   height: 100%;
   border-radius: inherit;
   background: #18bf6f;
@@ -541,6 +542,14 @@
   strong {
     color: #18bf6f;
     font-weight: 600;
+  }
+
+  strong.progressWarning {
+    color: #f59e0b;
+  }
+
+  strong.progressDanger {
+    color: #ef4444;
   }
 }
 

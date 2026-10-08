@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { exit } from "@tauri-apps/plugin-process";
+import { useLocation } from "react-router-dom";
 import { api, type HostsStatus, type LicenseStatus, type LicenseUsageRecord, type LicenseUsageSummary, type PluginRuntimePhase } from "../../shared/api";
 import { currentAppVersion } from "../../shared/native/appLifecycle";
 import { appStore, useAppStore } from "../../shared/store/appStore";
@@ -369,6 +370,7 @@ function legalDocument(key: LegalKey) {
 
 export function LegacyHomePage() {
   const { license, cursorHarness, cursorBusy, models } = useAppStore();
+  const location = useLocation();
   const quotaExceeded = license.status === "quota_exceeded";
   const authorized = license.activated || quotaExceeded;
   const message = useMessage();
@@ -397,12 +399,19 @@ export function LegacyHomePage() {
   const [hostsStatus, setHostsStatus] = useState<HostsStatus | null>(null);
   const [hostsBusy, setHostsBusy] = useState(false);
   const [caCommand, setCaCommand] = useState<string | null>(null);
+  const [confirmRestartCursor, setConfirmRestartCursor] = useState(false);
   const codeFieldRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     void appStore.refresh();
     void currentAppVersion().then(setVersion).catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (location.pathname === "/" && cursorHarness?.restart_required && cursorHarness.cursor_running) {
+      setConfirmRestartCursor(true);
+    }
+  }, [cursorHarness?.restart_required, cursorHarness?.cursor_running, location.pathname]);
 
   useEffect(() => {
     if (!license.activated) return;
@@ -596,12 +605,29 @@ export function LegacyHomePage() {
       message(t("请先完成 CA 证书安装，再启动服务"), { duration: 5_000 });
       return;
     }
-    const next = await appStore.setCursorEnabled(true);
+    if (cursorHarness?.cursor_running && !cursorHarness.settings_applied) {
+      setConfirmRestartCursor(true);
+      return;
+    }
+    await enableService(false);
+  };
+
+  const enableService = async (restartCursor: boolean) => {
+    const next = await appStore.setCursorEnabled(true, restartCursor);
     if (!next) {
       message(appStore.getSnapshot().error || t("服务状态更新失败"), { duration: 5_000 });
       return;
     }
+    if (next.restart_required) {
+      setConfirmRestartCursor(true);
+      return;
+    }
     message(next.settings_applied ? t("服务已启动") : t("服务已停止"));
+  };
+
+  const restartCursor = async () => {
+    setConfirmRestartCursor(false);
+    await enableService(true);
   };
 
   const stopService = async () => {
@@ -1003,7 +1029,14 @@ export function LegacyHomePage() {
           <strong>{formatMoney(authorized ? usedAmount : null)}</strong>
           <span> / {formatMoney(authorized ? totalAmount : null)}</span>
         </div>
-        <div className={styles.progress}>
+        <div
+          className={styles.progress}
+          role="progressbar"
+          aria-label={t("当前用量")}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={usagePercent}
+        >
           <i
             className={[styles.progressBar, progressModifier].join(" ")}
             style={{ width: `${Math.max(2, usagePercent)}%` }}
@@ -1011,7 +1044,7 @@ export function LegacyHomePage() {
         </div>
         <div className={styles.usageFooter}>
           <span className={styles.usageRate}>
-            {t("使用率")} <strong>{reportedUsagePercent === null && totalAmount === null ? "--" : `${usagePercent.toFixed(2)}%`}</strong>
+            {t("使用率")} <strong className={progressModifier}>{reportedUsagePercent === null && totalAmount === null ? "--" : `${usagePercent.toFixed(2)}%`}</strong>
           </span>
           <button type="button" className={styles.detailsLink} onClick={openUsageDetails}>
             <span>{t("查看使用详情")}</span>
@@ -1209,6 +1242,19 @@ export function LegacyHomePage() {
         </div>
       </Modal>
 
+      <ConfirmDialog
+        open={confirmRestartCursor}
+        title={t("启动服务需要重启 Cursor")}
+        busy={cursorBusy}
+        cancelLabel={t("稍后重启")}
+        confirmLabel={t("重启 Cursor 并启动服务")}
+        onCancel={() => {
+          setConfirmRestartCursor(false);
+        }}
+        onConfirm={() => void restartCursor()}
+      >
+        <p>{t("检测到 Cursor 当前正在运行。为了让新的代理配置生效，需要重启 Cursor。请先保存工作；确认后会请求 Cursor 正常关闭，再自动重新打开。不会强制结束进程。")}</p>
+      </ConfirmDialog>
       <ConfirmDialog
         open={resetConfirmOpen}
         title={t("确认插件重置")}

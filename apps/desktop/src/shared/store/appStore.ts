@@ -210,10 +210,10 @@ export const appStore = {
       update({ plugins: await api.plugins() });
     });
   },
-  async setCursorEnabled(enabled: boolean) {
+  async setCursorEnabled(enabled: boolean, restartCursor = false) {
     update({ cursorBusy: true, error: null });
     try {
-      const cursorHarness = await api.setCursorEnabled(enabled);
+      const cursorHarness = await api.setCursorEnabled(enabled, restartCursor);
       update({ cursorHarness });
       return cursorHarness;
     } catch (cause) {

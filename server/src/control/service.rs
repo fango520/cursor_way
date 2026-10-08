@@ -202,11 +202,14 @@ impl ControlService {
     pub async fn set_cursor_enabled(
         &self,
         enabled: bool,
+        restart_cursor: bool,
     ) -> Result<crate::local_app::CursorHarnessStatus> {
         if enabled {
             self.license.require_active().await?;
         }
-        self.cursor_harness.set_enabled(enabled).await
+        self.cursor_harness
+            .set_enabled(enabled, restart_cursor)
+            .await
     }
 
     pub async fn plugins(&self) -> Vec<PluginDescriptor> {

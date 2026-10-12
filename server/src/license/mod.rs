@@ -137,6 +137,10 @@ impl LicenseFailure {
             Self::Local(error) => error,
         }
     }
+
+    fn is_invalid_refresh_token(&self) -> bool {
+        matches!(self, Self::Api { code, .. } if code == "1006")
+    }
 }
 
 impl LicenseService {
@@ -164,9 +168,21 @@ impl LicenseService {
         let device_id = self.store.installation_id().await?;
         let mut secret = self.load_secret(&state)?;
         let key_pair = self.ensure_identity(&mut state, &mut secret, &device_id)?;
+        self.activate_with_identity(&mut state, &mut secret, &key_pair, code)
+            .await?;
+        Ok(public_status(&state))
+    }
+
+    async fn activate_with_identity(
+        &self,
+        state: &mut StoredState,
+        secret: &mut StoredSecret,
+        key_pair: &Ed25519KeyPair,
+        code: &str,
+    ) -> Result<()> {
         let payload = serde_json::json!({
             "license_code": code,
-            "device_id": device_id,
+            "device_id": state.device_id,
             "app_version": self.app_version,
             "platform": std::env::consts::OS,
             "device_public_key": state.device_public_key,
@@ -179,7 +195,7 @@ impl LicenseService {
                 None,
                 &[
                     code,
-                    &device_id,
+                    &state.device_id,
                     &self.app_version,
                     std::env::consts::OS,
                     &state.device_public_key,
@@ -187,12 +203,11 @@ impl LicenseService {
             )
             .await
             .map_err(LicenseFailure::into_error)?;
-        let models = self.apply_response(&mut state, &mut secret, code, data)?;
+        let models = Self::apply_response(state, secret, code, data)?;
         if let Some(models) = models {
             self.store.replace_models(&models).await?;
         }
-        self.save(&state, &secret)?;
-        Ok(public_status(&state))
+        self.save(state, secret)
     }
 
     pub async fn sync(&self) -> Result<LicenseStatus> {
@@ -201,13 +216,15 @@ impl LicenseService {
         let mut secret = self.load_secret(&state)?;
         let key_pair = self.key_pair(&secret)?;
         if token_expires_soon(state.access_token_expires_at.as_deref()) {
-            self.refresh(&mut state, &mut secret, &key_pair).await?;
+            self.refresh_with_reactivation(&mut state, &mut secret, &key_pair)
+                .await?;
         }
         let response = self.sync_request(&state, &secret, &key_pair).await;
         let data = match response {
             Ok(data) => data,
-            Err(LicenseFailure::Api { code, .. }) if code == "1021" => {
-                self.refresh(&mut state, &mut secret, &key_pair).await?;
+            Err(LicenseFailure::Api { code, .. }) if code == "1021" || code == "1006" => {
+                self.refresh_with_reactivation(&mut state, &mut secret, &key_pair)
+                    .await?;
                 self.sync_request(&state, &secret, &key_pair)
                     .await
                     .map_err(LicenseFailure::into_error)?
@@ -215,7 +232,7 @@ impl LicenseService {
             Err(error) => return Err(error.into_error()),
         };
         let code = secret.license_code.clone();
-        let models = self.apply_response(&mut state, &mut secret, &code, data)?;
+        let models = Self::apply_response(&mut state, &mut secret, &code, data)?;
         if let Some(models) = models {
             self.store.replace_models(&models).await?;
         }
@@ -232,7 +249,8 @@ impl LicenseService {
         }
         let key_pair = self.key_pair(&secret)?;
         if token_expires_soon(state.access_token_expires_at.as_deref()) {
-            self.refresh(&mut state, &mut secret, &key_pair).await?;
+            self.refresh_with_reactivation(&mut state, &mut secret, &key_pair)
+                .await?;
         }
 
         let page = input.page.clamp(1, 100_000);
@@ -283,9 +301,12 @@ impl LicenseService {
                 .await
             {
                 Ok(data) => break data,
-                Err(LicenseFailure::Api { code, .. }) if code == "1021" && !refresh_retried => {
+                Err(LicenseFailure::Api { code, .. })
+                    if (code == "1021" || code == "1006") && !refresh_retried =>
+                {
                     refresh_retried = true;
-                    self.refresh(&mut state, &mut secret, &key_pair).await?;
+                    self.refresh_with_reactivation(&mut state, &mut secret, &key_pair)
+                        .await?;
                 }
                 Err(LicenseFailure::Api {
                     code,
@@ -515,9 +536,11 @@ impl LicenseService {
         state: &mut StoredState,
         secret: &mut StoredSecret,
         key_pair: &Ed25519KeyPair,
-    ) -> Result<()> {
+    ) -> std::result::Result<(), LicenseFailure> {
         if secret.refresh_token.is_empty() {
-            return Err(Error::Config("授权已过期，请重新激活".into()));
+            return Err(LicenseFailure::Local(Error::Config(
+                "授权已过期，请重新激活".into(),
+            )));
         }
         let payload = serde_json::json!({
             "refresh_token": secret.refresh_token,
@@ -538,11 +561,52 @@ impl LicenseService {
                     std::env::consts::OS,
                 ],
             )
-            .await
-            .map_err(LicenseFailure::into_error)?;
+            .await?;
         let license_code = secret.license_code.clone();
-        self.apply_response(state, secret, &license_code, data)?;
-        self.save(state, secret)
+        Self::apply_refresh_response(state, secret, &license_code, Ok(data))
+            .map_err(LicenseFailure::Local)?;
+        self.save(state, secret).map_err(LicenseFailure::Local)
+    }
+
+    async fn refresh_with_reactivation(
+        &self,
+        state: &mut StoredState,
+        secret: &mut StoredSecret,
+        key_pair: &Ed25519KeyPair,
+    ) -> Result<()> {
+        if token_is_expired(state.refresh_token_expires_at.as_deref()) {
+            return self
+                .reactivate_with_saved_code(state, secret, key_pair)
+                .await;
+        }
+
+        match self.refresh(state, secret, key_pair).await {
+            Ok(()) => Ok(()),
+            Err(error) if error.is_invalid_refresh_token() => {
+                self.reactivate_with_saved_code(state, secret, key_pair)
+                    .await
+            }
+            Err(error) => Err(error.into_error()),
+        }
+    }
+
+    async fn reactivate_with_saved_code(
+        &self,
+        state: &mut StoredState,
+        secret: &mut StoredSecret,
+        key_pair: &Ed25519KeyPair,
+    ) -> Result<()> {
+        let code = secret.license_code.clone();
+        if code.is_empty() {
+            return Err(Error::Provider(
+                "授权令牌已失效，且本地没有可用于自动重新激活的激活码，请联系客服".into(),
+            ));
+        }
+        self.activate_with_identity(state, secret, key_pair, &code)
+            .await
+            .map_err(|error| {
+                Error::Provider(format!("授权令牌已失效，已尝试自动重新激活但失败：{error}"))
+            })
     }
 
     fn ensure_identity(
@@ -706,8 +770,17 @@ impl LicenseService {
         Ok(envelope.data)
     }
 
+    fn apply_refresh_response(
+        state: &mut StoredState,
+        secret: &mut StoredSecret,
+        license_code: &str,
+        response: std::result::Result<serde_json::Value, LicenseFailure>,
+    ) -> Result<()> {
+        let data = response.map_err(LicenseFailure::into_error)?;
+        Self::apply_response(state, secret, license_code, data).map(|_| ())
+    }
+
     fn apply_response(
-        &self,
         state: &mut StoredState,
         secret: &mut StoredSecret,
         license_code: &str,
@@ -886,9 +959,9 @@ fn random_text(bytes: usize) -> Result<String> {
     Ok(URL_SAFE_NO_PAD.encode(value))
 }
 
-fn token_expires_soon(value: Option<&str>) -> bool {
-    let Some(value) = value else { return true };
-    let parsed = DateTime::parse_from_rfc3339(value)
+fn parsed_token_expiry(value: Option<&str>) -> Option<DateTime<Utc>> {
+    let Some(value) = value else { return None };
+    DateTime::parse_from_rfc3339(value)
         .ok()
         .map(|value| value.with_timezone(&Utc))
         .or_else(|| {
@@ -901,9 +974,20 @@ fn token_expires_soon(value: Option<&str>) -> bool {
                 .ok()
                 .and_then(|value| Local.from_local_datetime(&value).single())
                 .map(|value| value.with_timezone(&Utc))
-        });
-    parsed
-        .map(|value| value.timestamp() - Utc::now().timestamp() <= TOKEN_REFRESH_MARGIN_SECONDS)
+        })
+}
+
+fn token_is_expired(value: Option<&str>) -> bool {
+    parsed_token_expiry(value)
+        .map(|expires_at| expires_at.timestamp() <= Utc::now().timestamp())
+        .unwrap_or(false)
+}
+
+fn token_expires_soon(value: Option<&str>) -> bool {
+    parsed_token_expiry(value)
+        .map(|expires_at| {
+            expires_at.timestamp() - Utc::now().timestamp() <= TOKEN_REFRESH_MARGIN_SECONDS
+        })
         .unwrap_or(true)
 }
 
@@ -968,6 +1052,26 @@ fn http_message(status: StatusCode) -> &'static str {
 mod tests {
     use super::*;
 
+    fn active_license() -> (StoredState, StoredSecret) {
+        (
+            StoredState {
+                status: "active".into(),
+                license_code_masked: "ABCD****WXYZ".into(),
+                access_token_expires_at: Some("2026-10-12T12:00:00Z".into()),
+                refresh_token_expires_at: Some("2026-11-12T12:00:00Z".into()),
+                synced_at_ms: Some(123),
+                data: serde_json::json!({"announcement": "existing"}),
+                ..StoredState::default()
+            },
+            StoredSecret {
+                access_token: "old-access-token".into(),
+                refresh_token: "old-refresh-token".into(),
+                license_code: "ABCD1234WXYZ".into(),
+                ..StoredSecret::default()
+            },
+        )
+    }
+
     #[test]
     fn accepts_server_local_time_without_an_explicit_offset() {
         let future = (Local::now() + chrono::Duration::minutes(10))
@@ -979,5 +1083,113 @@ mod tests {
 
         assert!(!token_expires_soon(Some(&future)));
         assert!(token_expires_soon(Some(&past)));
+    }
+
+    #[test]
+    fn refresh_expiry_detects_expired_tokens_without_treating_missing_as_expired() {
+        let future = (Utc::now() + chrono::Duration::minutes(10)).to_rfc3339();
+        let past = (Utc::now() - chrono::Duration::minutes(10)).to_rfc3339();
+
+        assert!(!token_is_expired(Some(&future)));
+        assert!(token_is_expired(Some(&past)));
+        assert!(!token_is_expired(None));
+    }
+
+    #[test]
+    fn successful_refresh_updates_access_and_keeps_refresh_token_stable() {
+        let (mut state, mut secret) = active_license();
+        let response = Ok(serde_json::json!({
+            "access_token": "new-access-token",
+            "refresh_token": "old-refresh-token",
+            "status": "active",
+            "access_token_expires_at": "2026-10-13T12:00:00Z",
+            "refresh_token_expires_at": "2026-11-12T12:00:00Z",
+        }));
+
+        LicenseService::apply_refresh_response(&mut state, &mut secret, "ABCD1234WXYZ", response)
+            .unwrap();
+
+        assert_eq!(secret.access_token, "new-access-token");
+        assert_eq!(secret.refresh_token, "old-refresh-token");
+        assert_eq!(state.status, "active");
+        assert_eq!(
+            state.access_token_expires_at.as_deref(),
+            Some("2026-10-13T12:00:00Z")
+        );
+    }
+
+    #[test]
+    fn rejected_refresh_preserves_active_license_and_existing_tokens() {
+        let (mut state, mut secret) = active_license();
+        let error_message = "refresh_token invalid, expired or revoked";
+        let result = LicenseService::apply_refresh_response(
+            &mut state,
+            &mut secret,
+            "ABCD1234WXYZ",
+            Err(LicenseFailure::Api {
+                code: "1006".into(),
+                message: error_message.into(),
+                retry_after_secs: None,
+            }),
+        );
+
+        assert!(matches!(
+            result,
+            Err(Error::Provider(message)) if message == error_message
+        ));
+        assert_eq!(state.status, "active");
+        assert_eq!(
+            state.access_token_expires_at.as_deref(),
+            Some("2026-10-12T12:00:00Z")
+        );
+        assert_eq!(state.synced_at_ms, Some(123));
+        assert_eq!(secret.access_token, "old-access-token");
+        assert_eq!(secret.refresh_token, "old-refresh-token");
+        assert_eq!(secret.license_code, "ABCD1234WXYZ");
+    }
+
+    #[test]
+    fn only_invalid_refresh_api_responses_trigger_reactivation() {
+        assert!(LicenseFailure::Api {
+            code: "1006".into(),
+            message: "refresh token invalid".into(),
+            retry_after_secs: None,
+        }
+        .is_invalid_refresh_token());
+
+        assert!(!LicenseFailure::Api {
+            code: "500".into(),
+            message: "server unavailable".into(),
+            retry_after_secs: None,
+        }
+        .is_invalid_refresh_token());
+
+        assert!(
+            !LicenseFailure::Local(Error::Config("network failure".into()))
+                .is_invalid_refresh_token()
+        );
+    }
+
+    #[test]
+    fn successful_reactivation_replaces_both_tokens() {
+        let (mut state, mut secret) = active_license();
+        LicenseService::apply_response(
+            &mut state,
+            &mut secret,
+            "ABCD1234WXYZ",
+            serde_json::json!({
+                "access_token": "reactivated-access-token",
+                "refresh_token": "reactivated-refresh-token",
+                "status": "active",
+                "access_token_expires_at": "2026-10-14T12:00:00Z",
+                "refresh_token_expires_at": "2026-11-13T12:00:00Z",
+            }),
+        )
+        .unwrap();
+
+        assert_eq!(secret.access_token, "reactivated-access-token");
+        assert_eq!(secret.refresh_token, "reactivated-refresh-token");
+        assert_eq!(secret.license_code, "ABCD1234WXYZ");
+        assert_eq!(state.status, "active");
     }
 }

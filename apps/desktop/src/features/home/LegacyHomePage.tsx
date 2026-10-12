@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { exit } from "@tauri-apps/plugin-process";
 import { useLocation } from "react-router-dom";
 import { api, type HostsStatus, type LicenseStatus, type LicenseUsageRecord, type LicenseUsageSummary, type PluginRuntimePhase } from "../../shared/api";
@@ -389,7 +389,7 @@ export function LegacyHomePage() {
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState("");
   const [usageSummary, setUsageSummary] = useState<LicenseUsageSummary | null>(null);
-  const [version, setVersion] = useState("2.0.1");
+  const [version, setVersion] = useState("2.1.1");
   const [agreementAccepted, setAgreementAccepted] = useState(hasAcceptedLegalAgreement);
   const [agreementChecked, setAgreementChecked] = useState(false);
   const [pluginResetting, setPluginResetting] = useState(false);
@@ -401,6 +401,14 @@ export function LegacyHomePage() {
   const [caCommand, setCaCommand] = useState<string | null>(null);
   const [confirmRestartCursor, setConfirmRestartCursor] = useState(false);
   const codeFieldRef = useRef<HTMLDivElement>(null);
+  const licenseSyncFailureRef = useRef("");
+  const reportLicenseSyncFailure = useCallback((cause: unknown) => {
+    const error = licenseErrorMessage(cause);
+    if (licenseSyncFailureRef.current !== error) {
+      message(error, { duration: 5_000 });
+    }
+    licenseSyncFailureRef.current = error;
+  }, [message]);
 
   useEffect(() => {
     void appStore.refresh();
@@ -417,10 +425,15 @@ export function LegacyHomePage() {
     if (!license.activated) return;
     const delay = Math.max(60, license.poll_interval_seconds || 60) * 1000;
     const timer = window.setInterval(() => {
-      void api.syncLicense().then(appStore.setLicense).catch(() => undefined);
+      void api.syncLicense()
+        .then((next) => {
+          licenseSyncFailureRef.current = "";
+          appStore.setLicense(next);
+        })
+        .catch(reportLicenseSyncFailure);
     }, delay);
     return () => window.clearInterval(timer);
-  }, [license.activated, license.poll_interval_seconds]);
+  }, [license.activated, license.poll_interval_seconds, reportLicenseSyncFailure]);
 
   useEffect(() => {
     if (!authorized) {
@@ -543,10 +556,11 @@ export function LegacyHomePage() {
       if (appStore.getSnapshot().cursorHarness?.ca !== "ready") void openCaDialog(true);
       void api.syncLicense()
         .then((next) => {
+          licenseSyncFailureRef.current = "";
           appStore.setLicense(next);
           return appStore.refresh();
         })
-        .catch(() => undefined);
+        .catch(reportLicenseSyncFailure);
     }
   };
 

@@ -26,6 +26,7 @@ pub struct App {
     router: axum::Router,
     registry: TransportRegistry,
     harness: CursorHarness,
+    license: LicenseService,
     store: Store,
 }
 
@@ -70,7 +71,7 @@ impl App {
             plugin_runtime,
             plugins,
             clients.clone(),
-            license,
+            license.clone(),
         )?;
         let harness = control.cursor_harness().clone();
         let mut router = api::router(registry.clone(), clients)?;
@@ -87,6 +88,7 @@ impl App {
             router,
             registry,
             harness,
+            license,
             store,
             config,
         })
@@ -114,6 +116,10 @@ impl App {
 
     pub fn store(&self) -> Store {
         self.store.clone()
+    }
+
+    pub fn license_service(&self) -> LicenseService {
+        self.license.clone()
     }
 
     pub async fn serve(self) -> Result<()> {

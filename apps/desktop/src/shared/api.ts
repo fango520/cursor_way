@@ -659,6 +659,11 @@ export const api = {
     const { writeText } = await import("@tauri-apps/plugin-clipboard-manager");
     await writeText(text);
   },
+  copyLicenseCode: async () => {
+    if (!packagedDesktop) throw new Error(t("请在桌面应用中复制到系统剪贴板"));
+    const { invoke } = await import("@tauri-apps/api/core");
+    await invoke("copy_license_code");
+  },
   setCursorEnabled: (enabled: boolean, restartCursor = false) => request<CursorHarnessStatus>("/harness/cursor/enabled", { method: "PUT", body: JSON.stringify({ enabled, restart_cursor: restartCursor }) }),
   calls: () => request<LlmCall[]>("/llm-calls?limit=200"),
   call: (id: string) => request<CallDetail>(`/llm-calls/${encodeURIComponent(id)}`),

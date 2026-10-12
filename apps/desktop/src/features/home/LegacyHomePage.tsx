@@ -656,7 +656,7 @@ export function LegacyHomePage() {
   const copyCode = async () => {
     if (!license.license_code_masked) return;
     try {
-      await api.copyCursorText(license.license_code_masked);
+      await api.copyLicenseCode();
       message(t("授权标识已复制"));
     } catch (cause) {
       message(cause instanceof Error ? cause.message : String(cause));

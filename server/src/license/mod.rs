@@ -158,6 +158,13 @@ impl LicenseService {
         Ok(public_status(&self.load_state()?))
     }
 
+    pub async fn license_code_for_clipboard(&self) -> Result<String> {
+        let _operation = self.operation.lock().await;
+        let state = self.load_state()?;
+        let secret = self.load_secret(&state)?;
+        saved_license_code(&secret).map(str::to_owned)
+    }
+
     pub async fn activate(&self, code: &str) -> Result<LicenseStatus> {
         let _operation = self.operation.lock().await;
         let code = code.trim();
@@ -896,6 +903,13 @@ fn public_status(state: &StoredState) -> LicenseStatus {
     }
 }
 
+fn saved_license_code(secret: &StoredSecret) -> Result<&str> {
+    if secret.license_code.is_empty() {
+        return Err(Error::Config("本地没有保存激活码，请重新激活".into()));
+    }
+    Ok(&secret.license_code)
+}
+
 fn request_message(
     endpoint: &str,
     timestamp: i64,
@@ -1191,5 +1205,12 @@ mod tests {
         assert_eq!(secret.refresh_token, "reactivated-refresh-token");
         assert_eq!(secret.license_code, "ABCD1234WXYZ");
         assert_eq!(state.status, "active");
+    }
+
+    #[test]
+    fn clipboard_code_uses_the_unmasked_saved_license_code() {
+        let (_, secret) = active_license();
+
+        assert_eq!(saved_license_code(&secret).unwrap(), "ABCD1234WXYZ");
     }
 }

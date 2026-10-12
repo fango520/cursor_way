@@ -17,12 +17,13 @@ use tauri::{
     async_runtime::JoinHandle, webview::Color, AppHandle, Manager, RunEvent, WebviewUrl,
     WebviewWindow, WebviewWindowBuilder,
 };
+use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_opener::OpenerExt;
 use tokio_util::sync::CancellationToken;
 
 #[cfg(dev)]
 use cursor_server::config::ConsoleSource;
-use cursor_server::{App, Config, Result};
+use cursor_server::{license::LicenseService, App, Config, Result};
 
 #[cfg(not(dev))]
 use crate::frontend;
@@ -100,6 +101,20 @@ fn pick_config_file_save() -> Option<String> {
         .set_file_name("cursor-way-config.yaml")
         .save_file()
         .map(|path| path.display().to_string())
+}
+
+#[tauri::command]
+async fn copy_license_code(
+    app: AppHandle,
+    license: tauri::State<'_, LicenseService>,
+) -> std::result::Result<(), String> {
+    let code = license
+        .license_code_for_clipboard()
+        .await
+        .map_err(|error| error.to_string())?;
+    app.clipboard()
+        .write_text(code)
+        .map_err(|error| error.to_string())
 }
 
 #[derive(serde::Deserialize)]
@@ -220,6 +235,7 @@ pub fn run() -> ExitCode {
             open_terminal_with_command,
             pick_config_file_open,
             pick_config_file_save,
+            copy_license_code,
             crate::update::check_portable_update,
             crate::update::install_portable_update,
         ])
@@ -253,8 +269,9 @@ pub fn run() -> ExitCode {
                 ));
                 config
             };
-            let server = tauri::async_runtime::block_on(App::new(config))?
-                .merge_router(desktop_api_router(app.handle().clone()));
+            let server = tauri::async_runtime::block_on(App::new(config))?;
+            app.manage(server.license_service());
+            let server = server.merge_router(desktop_api_router(app.handle().clone()));
             #[cfg(not(dev))]
             let server = server.merge_router(frontend::router(app.handle().clone()));
             let listener = tauri::async_runtime::block_on(server.bind())?;

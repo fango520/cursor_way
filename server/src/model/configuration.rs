@@ -9,6 +9,7 @@ use crate::{Error, Result};
 
 pub const OPENAI_RESPONSES_ENDPOINT: &str = "/v1/responses";
 pub const OPENAI_CHAT_ENDPOINT: &str = "/v1/chat/completions";
+pub const DEFAULT_CONTEXT_WINDOW_TOKENS: u64 = 200_000;
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum ProviderType {
@@ -191,10 +192,17 @@ impl ModelConfig {
 
     pub fn configure(&self, model: &mut super::ModelSpec) {
         model.display_name = Some(self.display_name.clone());
-        // A request-selected context is authoritative.  Use the saved model
-        // value only when Cursor did not send a context parameter.
-        if model.context_window_tokens.is_none() {
-            model.context_window_tokens = self.context_window_tokens;
+        let context_limit = self
+            .context_window_tokens
+            .filter(|tokens| *tokens > 0)
+            .unwrap_or(DEFAULT_CONTEXT_WINDOW_TOKENS);
+        let requested_context = model
+            .context_window_tokens
+            .filter(|tokens| *tokens > 0)
+            .unwrap_or(context_limit);
+        model.context_window_tokens = Some(requested_context.min(context_limit));
+        if model.max_output_tokens.is_none() {
+            model.max_output_tokens = self.max_output_tokens();
         }
         if model.reasoning.effort.is_none() {
             model.reasoning.effort = match self.model_type {

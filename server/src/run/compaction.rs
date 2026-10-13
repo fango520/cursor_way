@@ -11,27 +11,49 @@ use crate::{
 };
 
 const FALLBACK_CHARS: usize = 12_000;
+const DEFAULT_PROVIDER_OUTPUT_TOKENS: u64 = 65_536;
+const OUTPUT_SAFETY_TOKENS: u64 = 8_192;
+const MINIMUM_INPUT_TOKENS: u64 = 8_192;
 
-/// Fraction of the context window kept free, as a divisor: 10 = 10%.
-///
-/// The estimate runs behind the provider: the anchor is what the provider
-/// charged for the *previous* call, and the next request re-sends request
-/// context and carries provider-side overhead the message-tail estimate does
-/// not model. A real conversation measured 948K estimated against 1,017,628
-/// actual, a 7% shortfall that landed it over a 1M window while the check said
-/// there was room. A proportional reserve absorbs that drift and scales with
-/// the model: a 200K window keeps 20K free and a 1M window keeps 100K.
+/// Keep room for the configured output plus provider overhead, or 10% of the
+/// context window when that is larger. Always leave at least 8K for input.
 const CONTEXT_RESERVE_DIVISOR: u64 = 10;
 pub(super) const OUTPUT_TOKENS: u64 = 4_096;
 pub(super) const INSTRUCTIONS: &str = "Summarize the conversation for the next model turn. Preserve goals, constraints, decisions, files, commands, errors, results, and unfinished work. Do not call tools. Return only the concise durable summary.";
 
-/// Usable prompt budget: the window minus the proportional reserve.
-pub(super) fn context_budget(context_window: u64) -> u64 {
-    context_window.saturating_sub(context_window / CONTEXT_RESERVE_DIVISOR)
+pub(super) fn context_budget(context_window: u64, max_output_tokens: Option<u64>) -> u64 {
+    let output_reserve = max_output_tokens
+        .unwrap_or(DEFAULT_PROVIDER_OUTPUT_TOKENS)
+        .saturating_add(OUTPUT_SAFETY_TOKENS);
+    let proportional_reserve = context_window.div_ceil(CONTEXT_RESERVE_DIVISOR);
+    let maximum_reserve = context_window.saturating_sub(MINIMUM_INPUT_TOKENS).max(1);
+    context_window.saturating_sub(
+        output_reserve
+            .max(proportional_reserve)
+            .min(maximum_reserve),
+    )
 }
 
 pub(super) fn input_budget(prepared: &PreparedRun) -> Option<u64> {
-    prepared.model.context_window_tokens.map(context_budget)
+    prepared
+        .model
+        .context_window_tokens
+        .map(|window| context_budget(window, prepared.model.max_output_tokens))
+}
+
+pub(super) fn output_budget(prepared: &PreparedRun, estimated_input_tokens: u64) -> Option<u64> {
+    let context_window = prepared.model.context_window_tokens?;
+    let remaining = context_window
+        .saturating_sub(estimated_input_tokens)
+        .saturating_sub(1_024);
+    Some(
+        prepared
+            .model
+            .max_output_tokens
+            .unwrap_or(DEFAULT_PROVIDER_OUTPUT_TOKENS)
+            .min(remaining)
+            .max(1),
+    )
 }
 
 /// Whether a provider failure means the prompt did not fit.
@@ -83,8 +105,7 @@ fn trim_to_context(
 ) -> Vec<ProjectedMessage> {
     let Some(budget) = context_window
         .filter(|window| *window > 0)
-        .map(context_budget)
-        .map(|budget| budget.saturating_sub(OUTPUT_TOKENS))
+        .map(|window| context_budget(window, Some(OUTPUT_TOKENS)))
         .filter(|budget| *budget > 0)
     else {
         return history;
@@ -235,7 +256,7 @@ mod tests {
     }
 
     #[test]
-    fn automatic_compaction_uses_proportional_reserve_for_every_action() {
+    fn automatic_compaction_reserves_output_and_overhead_for_every_action() {
         let messages = vec![CanonicalMessage::text(
             "user",
             Role::User,
@@ -244,11 +265,11 @@ mod tests {
         )];
         let projected = project_messages(&messages).unwrap();
         let estimated = estimate_context_tokens(&prepared(1).prompt, &projected);
-        // Smallest multiple-of-ten window whose 90% budget covers the estimate.
-        let window = estimated.div_ceil(9) * 10;
+        let window = estimated + OUTPUT_TOKENS + OUTPUT_SAFETY_TOKENS;
         let mut prepared = prepared(window);
-        assert!(context_budget(window) >= estimated);
-        assert!(context_budget(window - 10) < estimated);
+        prepared.model.max_output_tokens = Some(OUTPUT_TOKENS);
+        assert!(context_budget(window, Some(OUTPUT_TOKENS)) >= estimated);
+        assert!(context_budget(window - 10, Some(OUTPUT_TOKENS)) < estimated);
 
         assert!(!should_compact(&prepared, &projected, None));
         prepared.model.context_window_tokens = Some(window - 10);
@@ -285,11 +306,23 @@ mod tests {
     }
 
     #[test]
-    fn the_reserve_scales_with_the_window() {
-        assert_eq!(context_budget(200_000), 180_000);
-        assert_eq!(context_budget(1_000_000), 900_000);
-        assert_eq!(context_budget(0), 0);
-        assert_eq!(context_budget(1), 1);
+    fn the_reserve_accounts_for_output_and_scales_with_the_window() {
+        assert_eq!(context_budget(200_000, Some(OUTPUT_TOKENS)), 180_000);
+        assert_eq!(context_budget(1_000_000, Some(OUTPUT_TOKENS)), 900_000);
+        assert_eq!(context_budget(200_000, None), 126_272);
+        assert_eq!(context_budget(64_000, Some(65_536)), 8_192);
+        assert_eq!(context_budget(0, None), 0);
+        assert_eq!(context_budget(1, None), 0);
+    }
+
+    #[test]
+    fn output_budget_is_capped_by_the_remaining_context_window() {
+        let mut prepared = prepared(100_000);
+        prepared.model.max_output_tokens = Some(40_000);
+
+        assert_eq!(output_budget(&prepared, 20_000), Some(40_000));
+        assert_eq!(output_budget(&prepared, 70_000), Some(28_976));
+        assert_eq!(output_budget(&prepared, 110_000), Some(1));
     }
 
     #[test]
@@ -367,7 +400,7 @@ mod tests {
         let window = 200_000;
         let prepared = compaction_history(history, Some(window));
 
-        let budget = context_budget(window) - OUTPUT_TOKENS;
+        let budget = context_budget(window, Some(OUTPUT_TOKENS));
         assert!(estimate_projected_messages_tokens(&prepared) <= budget);
         assert_eq!(prepared.last().unwrap().role, Role::User);
         // The newest turn survives the trim and is never split.
@@ -493,15 +526,15 @@ mod tests {
         )];
         let projected = project_messages(&messages).unwrap();
         let estimated = estimate_context_tokens(&prepared(1).prompt, &projected);
-        let window = estimated.div_ceil(9) * 10;
-        assert!(context_budget(window) >= estimated);
-        assert!(context_budget(window - 10) < estimated);
+        let window = estimated + OUTPUT_TOKENS + OUTPUT_SAFETY_TOKENS;
+        let mut prepared = prepared(window);
+        prepared.model.max_output_tokens = Some(OUTPUT_TOKENS);
+        assert!(context_budget(window, Some(OUTPUT_TOKENS)) >= estimated);
+        assert!(context_budget(window - 10, Some(OUTPUT_TOKENS)) < estimated);
 
-        assert_eq!(
-            validate_compacted(&prepared(window), &projected),
-            Ok(estimated)
-        );
-        assert!(validate_compacted(&prepared(window - 10), &projected)
+        assert_eq!(validate_compacted(&prepared, &projected), Ok(estimated));
+        prepared.model.context_window_tokens = Some(window - 10);
+        assert!(validate_compacted(&prepared, &projected)
             .unwrap_err()
             .contains("context overflow after compaction"));
     }

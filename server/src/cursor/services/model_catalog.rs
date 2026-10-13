@@ -10,7 +10,7 @@ use prost::Message;
 use crate::{
     api::cursor::proxy::{self, CursorProxy},
     cursor::{protocol::proto::agent::v1 as agent, transport::TransportRegistry},
-    model::{format_token_count, parse_token_count, ModelConfig},
+    model::{format_token_count, parse_token_count, ModelConfig, DEFAULT_CONTEXT_WINDOW_TOKENS},
     plugin::PluginModelDescriptor,
     Error, Result,
 };
@@ -227,23 +227,17 @@ const EFFORTS: [(&str, &str); 5] = [
     ("xhigh", "Extra High"),
     ("max", "Max"),
 ];
-const DEFAULT_CONTEXT: &str = "200k";
-
 fn context_options(context_window_tokens: Option<u64>) -> Vec<(String, String)> {
-    let mut contexts = CONTEXTS
-        .into_iter()
-        .map(|(value, display_name)| (value.to_owned(), display_name.to_owned()))
-        .collect::<Vec<_>>();
-    if let Some(tokens) = context_window_tokens {
-        let value = tokens.to_string();
-        let duplicate = contexts
-            .iter()
-            .any(|(existing, _)| parse_token_count(existing) == Some(tokens));
-        if !duplicate {
-            contexts.push((value, format!("{} (Custom)", format_token_count(tokens))));
-        }
-    }
-    contexts
+    let tokens = context_window_tokens
+        .filter(|tokens| *tokens > 0)
+        .unwrap_or(DEFAULT_CONTEXT_WINDOW_TOKENS);
+    let value = CONTEXTS
+        .iter()
+        .find_map(|(value, _)| {
+            (parse_token_count(value) == Some(tokens)).then(|| (*value).to_owned())
+        })
+        .unwrap_or_else(|| tokens.to_string());
+    vec![(value, format_token_count(tokens))]
 }
 
 pub async fn available_models(
@@ -599,7 +593,7 @@ fn model_variants(
         &[None]
     };
     let mut variants = Vec::with_capacity(contexts.len() * efforts.len() * 2);
-    for (context, context_name) in contexts {
+    for (context, _) in contexts {
         for effort in efforts {
             for fast in [false, true] {
                 variants.push(model_variant(
@@ -607,7 +601,6 @@ fn model_variants(
                     display_name,
                     tooltip,
                     context,
-                    context_name,
                     *effort,
                     fast,
                 ));
@@ -622,14 +615,10 @@ fn model_variant(
     display_name: &str,
     tooltip: &TooltipData,
     context: &str,
-    context_name: &str,
     effort: Option<(&str, &str)>,
     fast: bool,
 ) -> ModelVariant {
     let mut suffix = Vec::with_capacity(3);
-    if context != DEFAULT_CONTEXT {
-        suffix.push(context_name);
-    }
     if let Some((_, effort_name)) = effort {
         suffix.push(effort_name);
     }
@@ -644,8 +633,7 @@ fn model_variant(
             "{display_name} <span style=\"color: var(--cursor-text-tertiary);\">{suffix}</span>"
         )
     };
-    let is_default =
-        context == DEFAULT_CONTEXT && !fast && effort.is_none_or(|(effort, _)| effort == "high");
+    let is_default = !fast && effort.is_none_or(|(effort, _)| effort == "high");
     let mut parameter_values = vec![ModelParameterValue {
         id: "context".into(),
         value: context.into(),
@@ -770,7 +758,7 @@ fn usable_model(model: &ModelConfig) -> agent::ModelDetails {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{ModelType, OPENAI_CHAT_ENDPOINT};
+    use crate::model::{ModelSpec, ModelType, OPENAI_CHAT_ENDPOINT};
 
     fn model() -> ModelConfig {
         ModelConfig {
@@ -858,5 +846,58 @@ mod tests {
             nudge.models_with_no_default_switch,
             vec!["local-model-hash"]
         );
+    }
+
+    #[test]
+    fn model_catalog_uses_the_exact_configured_context_window() {
+        let mut configured = model();
+        configured.context_window_tokens = Some(128_000);
+
+        let available = available_model(&configured);
+        let context = available
+            .parameter_definitions
+            .iter()
+            .find(|parameter| parameter.id == "context")
+            .and_then(|parameter| parameter.parameter_type.as_ref())
+            .and_then(|parameter_type| parameter_type.enum_parameter.as_ref())
+            .expect("context options");
+
+        assert_eq!(context.values.len(), 1);
+        assert_eq!(context.values[0].value, "128000");
+        let default_variant = available
+            .variants
+            .iter()
+            .find(|variant| variant.is_default_non_max_config == Some(true))
+            .expect("default model variant");
+        assert!(default_variant
+            .parameter_values
+            .iter()
+            .any(|parameter| parameter.id == "context" && parameter.value == "128000"));
+    }
+
+    #[test]
+    fn configured_context_window_caps_cursor_context_selection() {
+        let mut configured = model();
+        configured.context_window_tokens = Some(128_000);
+        configured.max_completion_tokens = Some(16_000);
+
+        let mut requested = ModelSpec::new("local-model-hash");
+        requested.context_window_tokens = Some(1_000_000);
+        configured.configure(&mut requested);
+        assert_eq!(requested.context_window_tokens, Some(128_000));
+        assert_eq!(requested.max_output_tokens, Some(16_000));
+
+        let mut requested = ModelSpec::new("local-model-hash");
+        requested.context_window_tokens = Some(64_000);
+        configured.configure(&mut requested);
+        assert_eq!(requested.context_window_tokens, Some(64_000));
+        assert_eq!(requested.max_output_tokens, Some(16_000));
+    }
+
+    #[test]
+    fn models_without_a_configured_window_use_the_safe_default() {
+        let mut requested = ModelSpec::new("local-model-hash");
+        model().configure(&mut requested);
+        assert_eq!(requested.context_window_tokens, Some(200_000));
     }
 }

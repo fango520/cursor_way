@@ -87,9 +87,16 @@ fn estimate_text_tokens(text: &str) -> u64 {
     if text.is_empty() {
         return 0;
     }
-    let characters = text.chars().count() as u64;
-    characters
+    let (ascii, non_ascii) = text.chars().fold((0_u64, 0_u64), |(ascii, non_ascii), ch| {
+        if ch.is_ascii() {
+            (ascii.saturating_add(1), non_ascii)
+        } else {
+            (ascii, non_ascii.saturating_add(1))
+        }
+    });
+    ascii
         .div_ceil(4)
+        .saturating_add(non_ascii)
         .saturating_add(text.bytes().filter(|byte| *byte == b'\n').count() as u64)
         .max(1)
 }
@@ -160,6 +167,13 @@ mod tests {
         assert!(
             estimate_context_tokens(&prompt(), &long) > estimate_context_tokens(&prompt(), &short)
         );
+    }
+
+    #[test]
+    fn context_estimate_counts_non_ascii_characters_conservatively() {
+        assert_eq!(estimate_text_tokens("abcd"), 1);
+        assert_eq!(estimate_text_tokens("你好世界"), 4);
+        assert_eq!(estimate_text_tokens("abcd你好"), 3);
     }
 
     #[test]

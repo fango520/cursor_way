@@ -248,9 +248,16 @@ impl RunEngine {
             } else {
                 super::history::user_terminated(history, CONTINUE_MESSAGE_ID, CONTINUE_INSTRUCTION)
             };
+            let mut model = prepared.model.clone();
+            if let Some(max_output_tokens) = super::compaction::output_budget(
+                prepared,
+                super::compaction::estimated_tokens(prepared, &history, context_usage_anchor),
+            ) {
+                model.max_output_tokens = Some(max_output_tokens);
+            }
             let request = crate::model::ModelRequest {
                 prompt: prepared.prompt.clone(),
-                model: prepared.model.clone(),
+                model,
                 history,
             };
             let mut retries = 0_u32;

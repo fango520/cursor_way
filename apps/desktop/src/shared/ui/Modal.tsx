@@ -16,7 +16,7 @@ type ModalProps = {
   fullHeight?: boolean;
   role?: "dialog" | "alertdialog";
   ariaDescribedBy?: string;
-  initialFocus?: "first" | "submit";
+  initialFocus?: "first" | "submit" | "dialog";
   onClose: () => void;
   onSubmit?: () => void;
   secondaryAction?: ReactNode;
@@ -67,6 +67,11 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
       const first = focusable[0];
       const last = focusable.at(-1)!;
       const active = document.activeElement;
+      if (active === dialog.current) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+        return;
+      }
       if (event.shiftKey && (active === first || !dialog.current.contains(active))) {
         event.preventDefault();
         last.focus();
@@ -79,7 +84,11 @@ export function Modal({ id, open, title, children, banner, busy, wide, compact, 
     const focusFrame = requestAnimationFrame(() => {
       const currentDialog = dialog.current;
       if (!currentDialog) return;
-      const target = initialFocus === "submit" ? submitButton.current : focusableElements(currentDialog)[0];
+      const target = initialFocus === "dialog"
+        ? currentDialog
+        : initialFocus === "submit"
+        ? submitButton.current
+        : focusableElements(currentDialog)[0];
       (target ?? currentDialog).focus();
     });
     return () => {

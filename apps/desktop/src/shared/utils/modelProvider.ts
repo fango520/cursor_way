@@ -1,7 +1,15 @@
 import type { Model } from "../api";
 
+export function modelGroupDisplayName(groupName: string | null | undefined): string | null {
+  const name = groupName?.trim();
+  if (!name) return null;
+
+  const normalized = name.toLowerCase().replace(/[\s_-]+/g, "");
+  return normalized === "kirofree" ? null : name;
+}
+
 export function modelProviderName(model: Pick<Model, "group_name" | "base_url">): string {
-  const configuredName = model.group_name?.trim();
+  const configuredName = modelGroupDisplayName(model.group_name);
   if (configuredName) return configuredName;
 
   const value = model.base_url.trim();

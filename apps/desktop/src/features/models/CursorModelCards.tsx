@@ -6,6 +6,7 @@ import { Card } from "../../shared/ui/Card";
 import { Icon } from "../../shared/ui/Icon";
 import { chevronDownIcon, chevronRightIcon, claudeIcon, dragIcon, editIcon, flatColorOrganizationIcon, openAiIcon } from "../../shared/ui/icons";
 import { TruncatedButton } from "../../shared/ui/TruncatedButton";
+import { modelProviderName } from "../../shared/utils/modelProvider";
 import { CursorModelTestResult, type CursorModelTestState } from "./CursorModelTestResult";
 import styles from "./CursorSettings.module.scss";
 
@@ -294,7 +295,7 @@ function ModelGrid({
 
 function providerGroup(model: Model) {
   const key = providerDomain(model.base_url);
-  const label = model.group_name?.trim() || key;
+  const label = modelProviderName(model);
   return { key, label, icon: flatColorOrganizationIcon };
 }
 

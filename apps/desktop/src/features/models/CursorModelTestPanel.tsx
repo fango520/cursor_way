@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Model } from "../../shared/api";
 import { api } from "../../shared/api";
 import { ModelSelect, type ModelSelectOption } from "../../shared/ui/ModelSelect";
+import { modelGroupDisplayName } from "../../shared/utils/modelProvider";
 import { Button } from "../../shared/ui/Button";
 import { useMessage } from "../../shared/ui/message";
 import { CursorModelTestResult, type CursorModelTestState } from "./CursorModelTestResult";
@@ -27,7 +28,7 @@ export function CursorModelTestPanel({ models }: { models: Model[] }) {
   const options = useMemo<ModelSelectOption[]>(() => models.map((model) => ({
     value: model.model_hash,
     label: model.display_name || model.model_id,
-    group: model.group_name?.trim() || (model.type === "anthropic" ? "Anthropic" : "OpenAI"),
+    group: modelGroupDisplayName(model.group_name) ?? (model.type === "anthropic" ? "Anthropic" : "OpenAI"),
   })), [models]);
   const selectedModel = models.find((model) => model.model_hash === selectedHash) ?? null;
 

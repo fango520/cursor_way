@@ -1184,6 +1184,7 @@ export function LegacyHomePage() {
         open={dialog === "announcement" || dialog === "system-announcement" || dialog === "after-sales"}
         title={dialogTitle}
         compact
+        initialFocus={dialog === "announcement" ? "dialog" : "first"}
         closeLabel="OK"
         secondaryAction={dialog === "system-announcement" ? undefined : (
           <button

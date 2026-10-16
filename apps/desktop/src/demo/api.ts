@@ -110,6 +110,7 @@ let currentLicense: LicenseStatus = {
   data: {
     announcement: "欢迎使用 Cursor Way 2.0.1！系统运行稳定。",
     notice_title: "版本 2.0.1 上线公告",
+    system_announcement: "系统公告示例：授权同步后显示服务端发布的最新通知。",
     after_sale_detail: "售后支持微信 / Telegram 客服",
     help_url: "https://cursor-way.example/help",
     purchase_url: "https://cursor-way.example/shop",

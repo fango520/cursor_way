@@ -38,7 +38,7 @@ import styles from "./LegacyHomePage.module.scss";
 import { DiagnosticsPanel } from "../settings/DiagnosticsPanel";
 import { CursorModelTestPanel } from "../models/CursorModelTestPanel";
 
-type DialogKind = "announcement" | "after-sales" | "legal" | "settings" | "usage" | "network" | "model-test" | "hosts" | "ca" | null;
+type DialogKind = "announcement" | "system-announcement" | "after-sales" | "legal" | "settings" | "usage" | "network" | "model-test" | "hosts" | "ca" | null;
 type LegalKey = "agreement" | "privacy";
 
 type UsageRecordView = {
@@ -402,6 +402,7 @@ export function LegacyHomePage() {
   const [confirmRestartCursor, setConfirmRestartCursor] = useState(false);
   const codeFieldRef = useRef<HTMLDivElement>(null);
   const licenseSyncFailureRef = useRef("");
+  const licenseSyncRequestRef = useRef<Promise<void> | null>(null);
   const reportLicenseSyncFailure = useCallback((cause: unknown) => {
     const error = licenseErrorMessage(cause);
     if (licenseSyncFailureRef.current !== error) {
@@ -409,11 +410,35 @@ export function LegacyHomePage() {
     }
     licenseSyncFailureRef.current = error;
   }, [message]);
+  const syncLicense = useCallback(() => {
+    if (licenseSyncRequestRef.current) return licenseSyncRequestRef.current;
+    const request = api.syncLicense()
+      .then((next) => {
+        licenseSyncFailureRef.current = "";
+        appStore.setLicense(next);
+      })
+      .catch(reportLicenseSyncFailure)
+      .finally(() => {
+        if (licenseSyncRequestRef.current === request) {
+          licenseSyncRequestRef.current = null;
+        }
+      });
+    licenseSyncRequestRef.current = request;
+    return request;
+  }, [reportLicenseSyncFailure]);
 
   useEffect(() => {
-    void appStore.refresh();
+    let cancelled = false;
+    void appStore.refresh().then(() => {
+      if (cancelled) return;
+      const currentLicense = appStore.getSnapshot().license;
+      if (currentLicense.activated || currentLicense.status === "quota_exceeded") {
+        void syncLicense();
+      }
+    });
     void currentAppVersion().then(setVersion).catch(() => undefined);
-  }, []);
+    return () => { cancelled = true; };
+  }, [syncLicense]);
 
   useEffect(() => {
     if (location.pathname === "/" && cursorHarness?.restart_required && cursorHarness.cursor_running) {
@@ -422,18 +447,11 @@ export function LegacyHomePage() {
   }, [cursorHarness?.restart_required, cursorHarness?.cursor_running, location.pathname]);
 
   useEffect(() => {
-    if (!license.activated) return;
+    if (!authorized) return;
     const delay = Math.max(60, license.poll_interval_seconds || 60) * 1000;
-    const timer = window.setInterval(() => {
-      void api.syncLicense()
-        .then((next) => {
-          licenseSyncFailureRef.current = "";
-          appStore.setLicense(next);
-        })
-        .catch(reportLicenseSyncFailure);
-    }, delay);
+    const timer = window.setInterval(syncLicense, delay);
     return () => window.clearInterval(timer);
-  }, [license.activated, license.poll_interval_seconds, reportLicenseSyncFailure]);
+  }, [authorized, license.poll_interval_seconds, syncLicense]);
 
   useEffect(() => {
     if (!authorized) {
@@ -466,6 +484,7 @@ export function LegacyHomePage() {
   const remoteData = license.data ?? {};
   const announcement = dataText(remoteData, "announcement", "content") || t("暂无公告");
   const announcementTitle = dataText(remoteData, "notice_title", "announcement_title", "title") || t("今日公告");
+  const systemAnnouncement = dataText(remoteData, "system_announcement");
   const afterSales = dataText(remoteData, "after_sale_detail", "afterSales", "after_sale") || t("暂未配置售后联系方式");
   const helpUrl = dataUrl(remoteData, "help_url");
   const purchaseUrl = dataUrl(remoteData, "purchase_url");
@@ -491,7 +510,13 @@ export function LegacyHomePage() {
   const reportedUsagePercent = dataNumber(remoteData, "usage_percent", "usagePercent");
   const usagePercent = Math.min(100, Math.max(0, reportedUsagePercent ?? (totalAmount && usedAmount !== null ? (usedAmount / totalAmount) * 100 : 0)));
   const legalDoc = legalDocument(legalKey);
-  const dialogTitle = dialog === "announcement" ? announcementTitle : dialog === "after-sales" ? t("联系售后") : "";
+  const dialogTitle = dialog === "announcement"
+    ? announcementTitle
+    : dialog === "system-announcement"
+    ? t("系统公告")
+    : dialog === "after-sales"
+    ? t("联系售后")
+    : "";
   const expiringSoon = isExpiringSoon(license, expiresAt);
   const badge = getLicenseBadge(license, busy, expiringSoon);
 
@@ -554,13 +579,8 @@ export function LegacyHomePage() {
     )) {
       setCode("");
       if (appStore.getSnapshot().cursorHarness?.ca !== "ready") void openCaDialog(true);
-      void api.syncLicense()
-        .then((next) => {
-          licenseSyncFailureRef.current = "";
-          appStore.setLicense(next);
-          return appStore.refresh();
-        })
-        .catch(reportLicenseSyncFailure);
+      await syncLicense();
+      void appStore.refresh();
     }
   };
 
@@ -876,6 +896,17 @@ export function LegacyHomePage() {
               <Icon icon={bellOutlineIcon} size="1.1em" />
             </button>
           </div>
+          {systemAnnouncement && (
+            <button
+              type="button"
+              className={styles.systemAnnouncement}
+              aria-label={t("查看系统公告")}
+              title={systemAnnouncement}
+              onClick={() => setDialog("system-announcement")}
+            >
+              <span className={styles.systemAnnouncementText} aria-hidden="true">{systemAnnouncement}</span>
+            </button>
+          )}
           <span className={[styles.statusBadge, badge.style].join(" ")}>
             <span className={styles.statusDot} />
             <span>{badge.text}</span>
@@ -1150,11 +1181,11 @@ export function LegacyHomePage() {
       />
 
       <Modal
-        open={dialog === "announcement" || dialog === "after-sales"}
+        open={dialog === "announcement" || dialog === "system-announcement" || dialog === "after-sales"}
         title={dialogTitle}
         compact
         closeLabel="OK"
-        secondaryAction={
+        secondaryAction={dialog === "system-announcement" ? undefined : (
           <button
             type="button"
             className={styles.dialogHelpButton}
@@ -1162,11 +1193,11 @@ export function LegacyHomePage() {
           >
             {t("帮助")}
           </button>
-        }
+        )}
         onClose={() => setDialog(null)}
       >
         <div className={styles.dialogText}>
-          {dialog === "announcement" ? announcement : afterSales}
+          {dialog === "announcement" ? announcement : dialog === "system-announcement" ? systemAnnouncement : afterSales}
         </div>
       </Modal>
 

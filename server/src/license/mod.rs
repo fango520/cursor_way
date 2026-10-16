@@ -759,7 +759,7 @@ impl LicenseService {
         let envelope: RemoteEnvelope = serde_json::from_slice(&body)
             .map_err(|_| LicenseFailure::Local(Error::Provider("授权服务响应格式无效".into())))?;
         let code = json_code(&envelope.code);
-        if !status.is_success() || code != "1" {
+        if !response_is_accepted(endpoint, status, &code) {
             return Err(LicenseFailure::Api {
                 retry_after_secs: (code == "429").then_some(retry_after_secs.unwrap_or(1)),
                 code: if code.is_empty() {
@@ -804,15 +804,22 @@ impl LicenseService {
         if access.is_empty() || refresh.is_empty() {
             return Err(Error::Provider("授权服务未返回完整令牌".into()));
         }
-        let models = data
-            .get("model_groups")
-            .map(|groups| remote_model_inputs_from_value(groups, &access))
-            .transpose()?;
+        let status = string_value(object.get("status")).unwrap_or_else(|| "active".into());
+        let models = match data.get("model_groups") {
+            Some(groups)
+                if status.eq_ignore_ascii_case("quota_exceeded")
+                    && groups.as_array().is_some_and(Vec::is_empty) =>
+            {
+                None
+            }
+            Some(groups) => Some(remote_model_inputs_from_value(groups, &access)?),
+            None => None,
+        };
         secret.access_token = access;
         secret.refresh_token = refresh;
         secret.license_code = license_code.into();
         state.protocol_version = PROTOCOL_VERSION;
-        state.status = string_value(object.get("status")).unwrap_or_else(|| "active".into());
+        state.status = status;
         state.license_code_masked = string_value(object.get("license_code_masked"))
             .unwrap_or_else(|| mask_code(license_code));
         state.access_token_expires_at = string_value(object.get("access_token_expires_at"));
@@ -1013,6 +1020,10 @@ fn json_code(value: &serde_json::Value) -> String {
     }
 }
 
+fn response_is_accepted(endpoint: &str, status: StatusCode, code: &str) -> bool {
+    status.is_success() && (code == "1" || (endpoint == "/license/sync" && code == "1011"))
+}
+
 fn string_value(value: Option<&serde_json::Value>) -> Option<String> {
     value
         .and_then(serde_json::Value::as_str)
@@ -1084,6 +1095,56 @@ mod tests {
                 ..StoredSecret::default()
             },
         )
+    }
+
+    #[test]
+    fn sync_accepts_quota_exceeded_data_without_accepting_other_api_failures() {
+        assert!(response_is_accepted(
+            "/license/sync",
+            StatusCode::OK,
+            "1011"
+        ));
+        assert!(!response_is_accepted(
+            "/license/refresh",
+            StatusCode::OK,
+            "1011"
+        ));
+        assert!(!response_is_accepted(
+            "/license/sync",
+            StatusCode::OK,
+            "1006"
+        ));
+        assert!(!response_is_accepted(
+            "/license/sync",
+            StatusCode::BAD_REQUEST,
+            "1011"
+        ));
+    }
+
+    #[test]
+    fn quota_exceeded_sync_data_keeps_system_announcement_public() {
+        let (mut state, mut secret) = active_license();
+        let models = LicenseService::apply_response(
+            &mut state,
+            &mut secret,
+            "ABCD1234WXYZ",
+            serde_json::json!({
+                "status": "quota_exceeded",
+                "system_announcement": "服务维护通知",
+                "agent": {"after_sale_detail": "售后群"},
+                "usage": {"used": 10},
+                "model_groups": []
+            }),
+        )
+        .unwrap();
+
+        assert!(models.is_none());
+        let public = public_status(&state);
+        assert_eq!(public.status, "quota_exceeded");
+        assert_eq!(public.data["system_announcement"], "服务维护通知");
+        assert_eq!(public.data["agent"]["after_sale_detail"], "售后群");
+        assert_eq!(public.data["usage"]["used"], 10);
+        assert_eq!(public.data["model_groups"], serde_json::json!([]));
     }
 
     #[test]

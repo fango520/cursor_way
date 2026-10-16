@@ -43,6 +43,7 @@
 .sectionTitle {
   display: flex;
   align-items: center;
+  flex: 0 0 auto;
   gap: 7px;
   color: #f4f7fb;
   font-size: 13px;
@@ -84,6 +85,69 @@
 
   &:active {
     transform: scale(0.94);
+  }
+}
+
+.systemAnnouncement {
+  position: relative;
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 20px;
+  overflow: hidden;
+  padding: 0;
+  color: #fb923c;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover {
+    color: #fdba74;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #fb923c;
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+}
+
+.systemAnnouncementText {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  display: block;
+  max-width: none;
+  overflow: visible;
+  font-size: type.$font-size-2xs;
+  line-height: 20px;
+  white-space: nowrap;
+  animation: system-announcement-scroll 24s linear infinite;
+
+  .systemAnnouncement:hover &,
+  .systemAnnouncement:focus-visible & {
+    animation-play-state: paused;
+  }
+}
+
+@keyframes system-announcement-scroll {
+  from {
+    left: 100%;
+  }
+  to {
+    left: -100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .systemAnnouncementText {
+    position: static;
+    max-width: 100%;
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    animation: none;
   }
 }
 

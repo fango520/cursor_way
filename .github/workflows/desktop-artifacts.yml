@@ -1,0 +1,167 @@
+name: Build desktop artifacts
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/desktop-artifacts.yml"
+      - "apps/desktop/**"
+      - "Cargo.lock"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-artifacts-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Verify desktop version
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify desktop version
+        id: version
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require("node:fs");
+
+          const tauri = JSON.parse(fs.readFileSync("apps/desktop/src-tauri/tauri.conf.json", "utf8"));
+          const packageJson = JSON.parse(fs.readFileSync("apps/desktop/package.json", "utf8"));
+          const packageLock = JSON.parse(fs.readFileSync("apps/desktop/package-lock.json", "utf8"));
+          const cargoToml = fs.readFileSync("apps/desktop/src-tauri/Cargo.toml", "utf8");
+          const cargoLock = fs.readFileSync("Cargo.lock", "utf8");
+          const cargoVersion = cargoToml.match(/^version = "([^"]+)"/m)?.[1];
+          const cargoLockVersion = cargoLock.match(/\[\[package\]\]\s+name = "cursor-way-desktop"\s+version = "([^"]+)"/)?.[1];
+          const versions = [tauri.version, packageJson.version, packageLock.version, packageLock.packages?.[""]?.version, cargoVersion, cargoLockVersion];
+
+          if (versions.some((version) => version !== tauri.version)) {
+            throw new Error(`Desktop version mismatch: ${JSON.stringify(versions)}`);
+          }
+
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${tauri.version}\n`);
+          NODE
+
+  build:
+    name: Build ${{ matrix.platform }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux-x86_64-AppImage
+            os: ubuntu-22.04
+            target: ""
+            build_args: "--bundles appimage"
+          - platform: Windows-x86_64-Standalone
+            os: windows-latest
+            target: ""
+            build_args: "--no-bundle"
+          - platform: macOS-Intel-app
+            os: macos-15-intel
+            target: x86_64-apple-darwin
+            build_args: "--target x86_64-apple-darwin --bundles app"
+          - platform: macOS-AppleSilicon-app
+            os: macos-15
+            target: aarch64-apple-darwin
+            build_args: "--target aarch64-apple-darwin --bundles app"
+
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            curl \
+            file \
+            libayatana-appindicator3-dev \
+            libfuse2 \
+            libssl-dev \
+            libwebkit2gtk-4.1-dev \
+            libxdo-dev \
+            librsvg2-dev \
+            patchelf \
+            wget
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install Rust target
+        if: matrix.target != ''
+        run: rustup target add ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Build application
+        working-directory: apps/desktop
+        run: npm run tauri:build -- ${{ matrix.build_args }}
+
+      - name: Stage Linux AppImage
+        if: matrix.os == 'ubuntu-22.04'
+        shell: bash
+        run: |
+          appimage=$(find target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -print -quit)
+          test -n "${appimage}"
+          mkdir -p artifact
+          name="Cursor-Way-${VERSION}-Linux-x86_64.AppImage"
+          cp "${appimage}" "artifact/${name}"
+          chmod 755 "artifact/${name}"
+          sha256sum "artifact/${name}" > artifact/SHA256SUMS
+
+      - name: Stage standalone Windows executable
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $name = "Cursor-Way-$env:VERSION-Windows-x86_64.exe"
+          New-Item -ItemType Directory -Force artifact | Out-Null
+          Copy-Item target/release/cursor-way-desktop.exe "artifact/$name"
+          $hash = (Get-FileHash "artifact/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $name" | Set-Content artifact/SHA256SUMS
+
+      - name: Stage macOS application bundle
+        if: startsWith(matrix.os, 'macos-')
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          app_bundle=$(find "target/${TARGET}/release/bundle/macos" -maxdepth 1 -type d -name '*.app' -print -quit)
+          test -n "${app_bundle}"
+          mkdir -p artifact
+          name="Cursor-Way-${VERSION}-${PLATFORM}.app.zip"
+          ditto -c -k --sequesterRsrc --keepParent "${app_bundle}" "artifact/${name}"
+          shasum -a 256 "artifact/${name}" > artifact/SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cursor-Way-${{ needs.prepare.outputs.version }}-${{ matrix.platform }}
+          path: artifact/*
+          if-no-files-found: error
+          retention-days: 30

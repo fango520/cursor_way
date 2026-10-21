@@ -1,7 +1,7 @@
 //! Owns Cursor Way's signed remote authorization state and request gate.
 //!
 //! The UI only receives [`LicenseStatus`]. Private device material and tokens
-//! are stored in a DPAPI-protected envelope on Windows.
+//! are stored in an encrypted envelope (DPAPI on Windows, AES-GCM elsewhere).
 mod models;
 mod vault;
 
@@ -30,6 +30,8 @@ const RESPONSE_KEY_ID: &str = "f2c3b9078fda255b";
 const RESPONSE_PUBLIC_KEY: &str = "jUdAraP5gT2U94fD7yIG5opWwkkeJLWhglOOgp2UhTQ";
 const TOKEN_REFRESH_MARGIN_SECONDS: i64 = 120;
 const STATE_FILE: &str = "license-v2.json";
+const ACTIVATION_NETWORK_ERROR_MESSAGE: &str =
+    "请求未到达激活端点，可能是网络切换代理切换导致，请右下角任务栏右键退出软件，重新打开软件后重试。";
 
 #[derive(Clone)]
 pub struct LicenseService {
@@ -140,6 +142,20 @@ impl LicenseFailure {
 
     fn is_invalid_refresh_token(&self) -> bool {
         matches!(self, Self::Api { code, .. } if code == "1006")
+    }
+}
+
+fn activation_transport_error(endpoint: &str) -> Option<Error> {
+    (endpoint == "/license/activate")
+        .then(|| Error::Provider(ACTIVATION_NETWORK_ERROR_MESSAGE.into()))
+}
+
+fn reactivation_error(error: Error) -> Error {
+    match error {
+        Error::Provider(message) if message == ACTIVATION_NETWORK_ERROR_MESSAGE => {
+            Error::Provider(message)
+        }
+        error => Error::Provider(format!("授权令牌已失效，已尝试自动重新激活但失败：{error}")),
     }
 }
 
@@ -611,9 +627,7 @@ impl LicenseService {
         }
         self.activate_with_identity(state, secret, key_pair, &code)
             .await
-            .map_err(|error| {
-                Error::Provider(format!("授权令牌已失效，已尝试自动重新激活但失败：{error}"))
-            })
+            .map_err(reactivation_error)
     }
 
     fn ensure_identity(
@@ -721,10 +735,11 @@ impl LicenseService {
         if let Some(token) = bearer.filter(|token| !token.is_empty()) {
             request = request.bearer_auth(token);
         }
-        let response = request
-            .send()
-            .await
-            .map_err(|error| LicenseFailure::Local(error.into()))?;
+        let response = request.send().await.map_err(|error| {
+            LicenseFailure::Local(
+                activation_transport_error(endpoint).unwrap_or_else(|| error.into()),
+            )
+        })?;
         let status = response.status();
         let headers = response.headers().clone();
         let retry_after_secs = headers
@@ -1076,6 +1091,17 @@ fn http_message(status: StatusCode) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn activation_transport_failure_shows_network_recovery_instructions() {
+        let error = activation_transport_error("/license/activate").unwrap();
+        assert_eq!(error.to_string(), ACTIVATION_NETWORK_ERROR_MESSAGE);
+        assert_eq!(
+            reactivation_error(error).to_string(),
+            ACTIVATION_NETWORK_ERROR_MESSAGE
+        );
+        assert!(activation_transport_error("/license/refresh").is_none());
+    }
 
     fn active_license() -> (StoredState, StoredSecret) {
         (

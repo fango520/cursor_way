@@ -1,0 +1,39 @@
+id: dev.cursorway.desktop
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+command: run-cursor-way
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --share=ipc
+  - --share=network
+  - --talk-name=org.freedesktop.Flatpak
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --filesystem=xdg-config/Cursor
+  - --filesystem=~/.cursor-way-v3
+  - --filesystem=/etc/pki/ca-trust/source/anchors:ro
+  - --filesystem=/etc/ca-certificates/trust-source/anchors:ro
+  - --filesystem=/usr/local/share/ca-certificates:ro
+modules:
+  - shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json
+  - name: cursor-way
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 usr/bin/cursor-way-desktop /app/bin/cursor-way-desktop
+      - install -Dm755 run-cursor-way /app/bin/run-cursor-way
+      - install -Dm644 dev.cursorway.desktop.desktop /app/share/applications/dev.cursorway.desktop.desktop
+      - install -Dm644 dev.cursorway.desktop.metainfo.xml /app/share/metainfo/dev.cursorway.desktop.metainfo.xml
+      - install -Dm644 cursor-way-icon.png /app/share/icons/hicolor/256x256/apps/dev.cursorway.desktop.png
+    sources:
+      - type: dir
+        path: build-input
+      - type: file
+        path: run-cursor-way
+      - type: file
+        path: dev.cursorway.desktop.desktop
+      - type: file
+        path: dev.cursorway.desktop.metainfo.xml
+      - type: file
+        path: cursor-way-icon.png

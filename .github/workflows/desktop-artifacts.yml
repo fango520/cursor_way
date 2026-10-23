@@ -62,6 +62,10 @@ jobs:
             os: ubuntu-22.04
             target: ""
             build_args: "--bundles appimage"
+          - platform: Linux-x86_64-Flatpak
+            os: ubuntu-22.04
+            target: ""
+            build_args: "--bundles deb"
           - platform: Windows-x86_64-Standalone
             os: windows-latest
             target: ""
@@ -99,6 +103,10 @@ jobs:
             patchelf \
             wget
 
+      - name: Install Flatpak build tools
+        if: matrix.platform == 'Linux-x86_64-Flatpak'
+        run: sudo apt-get install -y flatpak flatpak-builder
+
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Install Rust target
@@ -124,7 +132,7 @@ jobs:
         run: npm run tauri:build -- ${{ matrix.build_args }}
 
       - name: Stage Linux AppImage
-        if: matrix.os == 'ubuntu-22.04'
+        if: matrix.platform == 'Linux-x86_64-AppImage'
         shell: bash
         run: |
           appimage=$(find target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -print -quit)
@@ -133,7 +141,39 @@ jobs:
           name="Cursor-Way-${VERSION}-Linux-x86_64.AppImage"
           cp "${appimage}" "artifact/${name}"
           chmod 755 "artifact/${name}"
-          sha256sum "artifact/${name}" > artifact/SHA256SUMS
+          (cd artifact && sha256sum "${name}" > SHA256SUMS)
+
+      - name: Build Flatpak bundle
+        if: matrix.platform == 'Linux-x86_64-Flatpak'
+        shell: bash
+        working-directory: apps/desktop/flatpak
+        run: |
+          set -euo pipefail
+          deb=$(find ../../../target/release/bundle/deb -maxdepth 1 -type f -name '*.deb' -print -quit)
+          test -n "${deb}"
+          mkdir -p build-input
+          dpkg-deb -x "${deb}" build-input
+          cp ../src-tauri/icons/linux-256x256.png cursor-way-icon.png
+          git init shared-modules
+          git -C shared-modules fetch --depth 1 \
+            https://github.com/flathub/shared-modules.git \
+            d1ab132e6480acefc5c510ee13d8d586d36cab19
+          git -C shared-modules checkout --detach FETCH_HEAD
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive --assumeyes flathub \
+            org.gnome.Platform//50 \
+            org.gnome.Sdk//50
+          flatpak-builder --user --force-clean --disable-rofiles-fuse \
+            --repo=repo --install build-dir manifest.yml
+          flatpak run --user --command=sh dev.cursorway.desktop \
+            -c 'set -eu; for target in /app/bin/cursor-way-desktop /app/lib/libayatana-appindicator3.so.1; do ldd "$target" > /tmp/cursor-way-dependencies.txt; cat /tmp/cursor-way-dependencies.txt; if grep -q "not found" /tmp/cursor-way-dependencies.txt; then exit 1; fi; done'
+          mkdir -p ../../../artifact
+          name="Cursor-Way-${VERSION}-Linux-x86_64-Flatpak.flatpak"
+          flatpak build-bundle \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            repo "../../../artifact/${name}" dev.cursorway.desktop stable
+          cp INSTALL.md ../../../artifact/INSTALL-Flatpak.md
+          (cd ../../../artifact && sha256sum "${name}" > SHA256SUMS)
 
       - name: Stage standalone Windows executable
         if: matrix.os == 'windows-latest'

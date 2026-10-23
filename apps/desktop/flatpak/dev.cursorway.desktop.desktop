@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Cursor Way
+Comment=Manage Cursor Way integrations and model providers
+Exec=run-cursor-way
+Icon=dev.cursorway.desktop
+Terminal=false
+Categories=Development;Network;Utility;
+StartupNotify=true

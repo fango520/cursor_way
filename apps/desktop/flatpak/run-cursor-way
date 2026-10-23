@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+if [ -n "${HOST_XDG_CONFIG_HOME:-}" ]; then
+  export XDG_CONFIG_HOME="$HOST_XDG_CONFIG_HOME"
+else
+  export XDG_CONFIG_HOME="$(flatpak-spawn --host sh -c 'printf "%s" "${XDG_CONFIG_HOME:-$HOME/.config}"')"
+fi
+exec /app/bin/cursor-way-desktop "$@"

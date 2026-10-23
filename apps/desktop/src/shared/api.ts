@@ -1,4 +1,5 @@
 import type { CommitPromptLocale, Locale } from "../i18n/runtime";
+import { openCaInstallTerminal } from "./native/flatpak";
 
 export type ModelType = "openai" | "anthropic";
 
@@ -641,8 +642,7 @@ export const api = {
   restoreHosts: () => request<HostsStatus>("/desktop/hosts/restore", { method: "POST" }),
   openCursorCaInstallTerminal: async (command: string) => {
     if (!packagedDesktop) throw new Error(t("请在桌面应用中打开终端安装 CA"));
-    const { invoke } = await import("@tauri-apps/api/core");
-    await invoke("open_terminal_with_command", { command });
+    await openCaInstallTerminal(command);
   },
   pickConfigFileOpen: async () => {
     if (!packagedDesktop) throw new Error(t("请在桌面应用中选择配置文件"));

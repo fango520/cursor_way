@@ -60,30 +60,127 @@ fn open_terminal_with_command(command: String) -> tauri::Result<()> {
     }
     #[cfg(target_os = "linux")]
     {
-        const TERMINALS: &[(&str, &[&str])] = &[
-            ("x-terminal-emulator", &["-e"]),
-            ("gnome-terminal", &["--"]),
-            ("konsole", &["-e"]),
-            ("xfce4-terminal", &["--execute"]),
-            ("alacritty", &["-e"]),
-            ("kitty", &[]),
-        ];
-        let script = format!("{command}; exec bash");
-        for (terminal, separator) in TERMINALS {
-            let mut process = Command::new(terminal);
-            process.args(*separator);
-            process.arg("bash").arg("-c").arg(&script);
-            match process.spawn() {
-                Ok(_) => return Ok(()),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error.into()),
-            }
+        if is_flatpak_runtime() {
+            return Err(tauri::Error::from(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "arbitrary host terminal commands are disabled in Flatpak",
+            )));
         }
+        open_linux_terminal_with_command(&command, false)
+    }
+}
+
+#[tauri::command]
+fn open_flatpak_ca_install_terminal() -> tauri::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        if !is_flatpak_runtime() {
+            return Err(tauri::Error::from(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "host CA installation is only available in Flatpak",
+            )));
+        }
+        let home = std::env::var_os("HOME")
+            .map(std::path::PathBuf::from)
+            .ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "home directory is unavailable",
+                )
+            })?;
+        let certificate =
+            shell_single_quote(&home.join(".cursor-way-v3/ca/ca.crt").to_string_lossy());
+        let command = format!(
+            "sudo sh -c 'set -eu; certificate=\"$1\"; \
+             if [ -d /etc/pki/ca-trust/source/anchors ]; then \
+               cp \"$certificate\" /etc/pki/ca-trust/source/anchors/cursor-way-local-ca.crt; \
+               update-ca-trust extract; \
+             elif [ -d /etc/ca-certificates/trust-source/anchors ]; then \
+               cp \"$certificate\" /etc/ca-certificates/trust-source/anchors/cursor-way-local-ca.crt; \
+               update-ca-trust extract; \
+             else \
+               cp \"$certificate\" /usr/local/share/ca-certificates/cursor-way-local-ca.crt; \
+               update-ca-certificates; \
+             fi' cursor-way {certificate}"
+        );
+        open_linux_terminal_with_command(&command, true)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
         Err(tauri::Error::from(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            "no supported terminal emulator found",
+            std::io::ErrorKind::Unsupported,
+            "host CA installation is only available in Flatpak on Linux",
         )))
     }
+}
+
+#[tauri::command]
+fn is_flatpak() -> bool {
+    is_flatpak_runtime()
+}
+
+fn is_flatpak_runtime() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        std::env::var_os("FLATPAK_ID").is_some()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn open_linux_terminal_with_command(command: &str, host: bool) -> tauri::Result<()> {
+    const TERMINALS: &[(&str, &[&str])] = &[
+        ("x-terminal-emulator", &["-e"]),
+        ("gnome-terminal", &["--"]),
+        ("konsole", &["-e"]),
+        ("xfce4-terminal", &["--execute"]),
+        ("alacritty", &["-e"]),
+        ("kitty", &[]),
+    ];
+    let script = format!("{command}; exec bash");
+    for (terminal, separator) in TERMINALS {
+        if host {
+            let status = Command::new("flatpak-spawn")
+                .args([
+                    "--host",
+                    "sh",
+                    "-c",
+                    "command -v \"$1\" >/dev/null 2>&1",
+                    "sh",
+                    terminal,
+                ])
+                .status()?;
+            if !status.success() {
+                continue;
+            }
+        }
+        let mut process = if host {
+            let mut process = Command::new("flatpak-spawn");
+            process.arg("--host").arg(terminal);
+            process
+        } else {
+            Command::new(terminal)
+        };
+        process.args(*separator);
+        process.arg("bash").arg("-c").arg(&script);
+        match process.spawn() {
+            Ok(_) => return Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.into()),
+        }
+    }
+    Err(tauri::Error::from(std::io::Error::new(
+        std::io::ErrorKind::NotFound,
+        "no supported terminal emulator found",
+    )))
+}
+
+#[cfg(target_os = "linux")]
+fn shell_single_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
 }
 
 #[tauri::command]
@@ -233,6 +330,8 @@ pub fn run() -> ExitCode {
     let app = tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             open_terminal_with_command,
+            open_flatpak_ca_install_terminal,
+            is_flatpak,
             pick_config_file_open,
             pick_config_file_save,
             copy_license_code,
@@ -249,10 +348,12 @@ pub fn run() -> ExitCode {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
-            app.handle().plugin(tauri_plugin_autostart::init(
-                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-                Some(vec![AUTOSTART_ARG]),
-            ))?;
+            if !is_flatpak_runtime() {
+                app.handle().plugin(tauri_plugin_autostart::init(
+                    tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                    Some(vec![AUTOSTART_ARG]),
+                ))?;
+            }
             let config = {
                 let mut config = Config::desktop()?;
                 // 插件的 minAppVersion 按桌面应用版本判定,而不是内嵌 server 库的版本。

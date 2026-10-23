@@ -4,11 +4,14 @@ import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { check, type Update } from "@tauri-apps/plugin-updater";
 import { api, type DesktopSettings } from "../api";
+import { isFlatpak } from "./flatpak";
 import { desktopPlatform } from "./platform";
 
 export function hasNativeAppLifecycle(): boolean {
   return isTauri();
 }
+
+export { isFlatpak };
 
 export function hasDockVisibilitySetting(): boolean {
   return hasNativeAppLifecycle() && desktopPlatform() === "macos";

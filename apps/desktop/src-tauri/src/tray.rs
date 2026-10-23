@@ -4,6 +4,9 @@ use tauri::{
     App,
 };
 
+#[cfg(target_os = "linux")]
+use tauri::Manager;
+
 #[cfg(target_os = "windows")]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 
@@ -18,7 +21,7 @@ pub fn create(app: &mut App) -> tauri::Result<()> {
     let quit = MenuItem::with_id(app, QUIT_MENU_ID, "退出", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &separator, &quit])?;
 
-    TrayIconBuilder::with_id("main")
+    let builder = TrayIconBuilder::with_id("main")
         .icon(tauri::include_image!("./icons/32x32.png"))
         .tooltip("Cursor Way")
         .menu(&menu)
@@ -43,7 +46,13 @@ pub fn create(app: &mut App) -> tauri::Result<()> {
 
             #[cfg(not(target_os = "windows"))]
             let _ = (tray, event);
-        })
-        .build(app)?;
+        });
+    #[cfg(target_os = "linux")]
+    let builder = {
+        let cache = app.path().app_cache_dir()?;
+        std::fs::create_dir_all(&cache)?;
+        builder.temp_dir_path(cache)
+    };
+    builder.build(app)?;
     Ok(())
 }

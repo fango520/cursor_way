@@ -3,6 +3,7 @@ import {
   currentAppVersion,
   hasDockVisibilitySetting,
   hasNativeAppLifecycle,
+  isFlatpak,
   readAutostart,
   readDesktopSettings,
   writeAutostart,
@@ -20,6 +21,7 @@ export function AppLifecycleSettingsCard() {
   const message = useMessage();
   const native = hasNativeAppLifecycle();
   const dockVisibilitySetting = hasDockVisibilitySetting();
+  const [flatpak, setFlatpak] = useState<boolean | null>(null);
   const { availableVersion, checking, installing } = useUpdateStore();
   const [version, setVersion] = useState("…");
   const [autostart, setAutostart] = useState(false);
@@ -32,10 +34,15 @@ export function AppLifecycleSettingsCard() {
     let disposed = false;
     void currentAppVersion().then((next) => { if (!disposed) setVersion(next); });
     if (native) {
-      void readAutostart()
-        .then((enabled) => { if (!disposed) setAutostart(enabled); })
-        .catch((cause) => message(cause instanceof Error ? cause.message : String(cause)))
-        .finally(() => { if (!disposed) setLoadingAutostart(false); });
+      void isFlatpak()
+        .then((installedAsFlatpak) => {
+          if (!disposed) setFlatpak(installedAsFlatpak);
+        })
+        .catch((cause) => {
+          if (disposed) return;
+          setLoadingAutostart(false);
+          message(cause instanceof Error ? cause.message : String(cause));
+        });
       void readDesktopSettings()
         .then((settings) => {
           if (disposed) return;
@@ -47,9 +54,25 @@ export function AppLifecycleSettingsCard() {
           if (disposed) return;
           setLoadingDesktopSettings(false);
         });
+    } else {
+      setFlatpak(false);
     }
     return () => { disposed = true; };
   }, [message, native]);
+
+  useEffect(() => {
+    if (!native || flatpak === true) {
+      setLoadingAutostart(false);
+      return;
+    }
+    if (flatpak !== false) return;
+    let disposed = false;
+    void readAutostart()
+      .then((enabled) => { if (!disposed) setAutostart(enabled); })
+      .catch((cause) => message(cause instanceof Error ? cause.message : String(cause)))
+      .finally(() => { if (!disposed) setLoadingAutostart(false); });
+    return () => { disposed = true; };
+  }, [flatpak, message, native]);
 
   const toggleAutostart = async (enabled: boolean) => {
     try {
@@ -110,7 +133,7 @@ export function AppLifecycleSettingsCard() {
   };
 
   return <TitledCard title={t("应用设置")}>
-    <div className={styles.row}>
+    {(!native || flatpak === false) && <div className={styles.row}>
       <div>
         <strong>{t("开机启动")}</strong>
         <small>{t("登录系统后自动启动 Cursor Way。")}</small>
@@ -121,8 +144,8 @@ export function AppLifecycleSettingsCard() {
         label={t("开机启动")}
         onChange={(enabled) => void toggleAutostart(enabled)}
       />
-    </div>
-    {autostart && <div className={styles.row}>
+    </div>}
+    {autostart && flatpak !== true && <div className={styles.row}>
       <div>
         <strong>{t("静默启动")}</strong>
         <small>{t("开机启动时不显示主窗口，仅保留系统托盘图标。")}</small>
@@ -149,18 +172,20 @@ export function AppLifecycleSettingsCard() {
     <div className={styles.row}>
       <div>
         <strong>{t("软件更新")}</strong>
-        <small>{availableVersion
-          ? t("版本 {version} 可以安装", { version: availableVersion })
-          : t("当前版本 {version}", { version })}</small>
+        <small>{flatpak === true
+          ? t("重新下载并安装新版 Flatpak 包以更新。")
+          : availableVersion
+            ? t("版本 {version} 可以安装", { version: availableVersion })
+            : t("当前版本 {version}", { version })}</small>
       </div>
-      {availableVersion
+      {flatpak !== true && (availableVersion
         ? <Button size="small" variant="primary" disabled={installing} onClick={() => void updateNow()}>
             {installing ? t("安装中…") : t("下载并安装")}
             <span className={styles.updateDot} aria-hidden="true" />
           </Button>
-        : <Button size="small" disabled={!native || checking} onClick={() => void checkUpdate()}>
+        : <Button size="small" disabled={!native || flatpak === null || checking} onClick={() => void checkUpdate()}>
             {checking ? t("检查中…") : t("检查更新")}
-          </Button>}
+          </Button>)}
     </div>
   </TitledCard>;
 }

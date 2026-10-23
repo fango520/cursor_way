@@ -159,6 +159,7 @@ jobs:
             https://github.com/flathub/shared-modules.git \
             d1ab132e6480acefc5c510ee13d8d586d36cab19
           git -C shared-modules checkout --detach FETCH_HEAD
+          git -C shared-modules apply < shared-modules-cmake-libdir.patch
           flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive --assumeyes flathub \
             org.gnome.Platform//50 \

@@ -1,0 +1,27 @@
+diff --git a/libayatana-appindicator/libayatana-appindicator-gtk3.json b/libayatana-appindicator/libayatana-appindicator-gtk3.json
+--- a/libayatana-appindicator/libayatana-appindicator-gtk3.json
++++ b/libayatana-appindicator/libayatana-appindicator-gtk3.json
+@@ -6,6 +6,7 @@
+         "/lib/pkgconfig"
+     ],
+     "config-opts": [
++        "-DCMAKE_INSTALL_LIBDIR=lib",
+         "-DENABLE_BINDINGS_MONO=NO",
+         "-DENABLE_BINDINGS_VALA=NO",
+         "-DENABLE_GTKDOC=NO"
+@@ -62,6 +63,7 @@
+                 "/lib/pkgconfig"
+             ],
+             "config-opts": [
++                "-DCMAKE_INSTALL_LIBDIR=lib",
+                 "-DENABLE_INTROSPECTION=OFF"
+             ],
+             "sources": [
+@@ -86,4 +88,7 @@
+         {
+             "name": "libayatana-indicator",
+             "buildsystem": "cmake-ninja",
++            "config-opts": [
++                "-DCMAKE_INSTALL_LIBDIR=lib"
++            ],
+             "cleanup": [

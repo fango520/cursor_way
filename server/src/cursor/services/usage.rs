@@ -7,12 +7,13 @@ use crate::{
     Result,
 };
 
-const CATEGORIES: [(&str, &str); 8] = [
+const CATEGORIES: [(&str, &str); 9] = [
     ("system_prompt", "System prompt"),
     ("tools", "Tool definitions"),
     ("rules", "Rules"),
     ("skills", "Skills"),
-    ("mcp", "MCP & dynamic tools"),
+    ("dynamic_mcp", "Dynamic MCP tool schemas"),
+    ("mcp_context", "MCP catalog context"),
     ("subagents", "Subagent definitions"),
     ("summarized_conversation", "Summarized conversation"),
     ("conversation", "Conversation"),
@@ -22,10 +23,11 @@ const SYSTEM: usize = 0;
 const TOOLS: usize = 1;
 const RULES: usize = 2;
 const SKILLS: usize = 3;
-const MCP: usize = 4;
-const SUBAGENTS: usize = 5;
-const SUMMARY: usize = 6;
-const CONVERSATION: usize = 7;
+const DYNAMIC_MCP: usize = 4;
+const MCP_CONTEXT: usize = 5;
+const SUBAGENTS: usize = 6;
+const SUMMARY: usize = 7;
+const CONVERSATION: usize = 8;
 
 #[derive(Clone, Copy, Default)]
 struct Measure {
@@ -62,12 +64,12 @@ pub(crate) fn breakdown(
     dynamic_tools: &HashSet<String>,
     messages: &[CanonicalMessage],
 ) -> Result<pb::PromptTokenBreakdownSnapshot> {
-    let mut measures = [Measure::default(); 8];
+    let mut measures = [Measure::default(); 9];
     measures[SYSTEM].add(instructions);
     for tool in tools {
         let encoded = serde_json::to_string(tool)?;
         if dynamic_tools.contains(&tool.name) {
-            measures[MCP].add(&encoded);
+            measures[DYNAMIC_MCP].add(&encoded);
         } else {
             measures[TOOLS].add(&encoded);
         }
@@ -76,7 +78,7 @@ pub(crate) fn breakdown(
         measure_message(message, &mut measures)?;
     }
 
-    let mut estimates = [0_u64; 8];
+    let mut estimates = [0_u64; 9];
     for index in 0..CONVERSATION {
         estimates[index] = measures[index].estimated_tokens();
     }
@@ -114,13 +116,15 @@ pub(crate) fn breakdown(
     })
 }
 
-fn measure_message(message: &CanonicalMessage, measures: &mut [Measure; 8]) -> Result<()> {
+fn measure_message(message: &CanonicalMessage, measures: &mut [Measure; 9]) -> Result<()> {
     match &message.content {
         MessageContent::Parts { parts } => {
             for part in parts {
                 if let ContentPart::Text { text } = part {
-                    if message.origin == Origin::Runtime {
-                        measure_runtime(text, measures);
+                    if message.origin == Origin::Runtime
+                        || message.message_id.starts_with("request-context:")
+                    {
+                        measure_tagged_text(text, measures);
                     } else {
                         measures[CONVERSATION].add(text);
                     }
@@ -144,14 +148,14 @@ fn measure_message(message: &CanonicalMessage, measures: &mut [Measure; 8]) -> R
     Ok(())
 }
 
-fn measure_runtime(text: &str, measures: &mut [Measure; 8]) {
+fn measure_tagged_text(text: &str, measures: &mut [Measure; 9]) {
     let mut ranges = Vec::new();
     collect_ranges(text, "rules", RULES, &mut ranges);
     collect_ranges(text, "rule", RULES, &mut ranges);
     collect_ranges(text, "agent_skills", SKILLS, &mut ranges);
     collect_ranges(text, "skill", SKILLS, &mut ranges);
     collect_ranges(text, "subagents", SUBAGENTS, &mut ranges);
-    collect_ranges(text, "mcp_meta_tools", MCP, &mut ranges);
+    collect_ranges(text, "mcp_meta_tools", MCP_CONTEXT, &mut ranges);
     collect_ranges(text, "conversation_summary", SUMMARY, &mut ranges);
     ranges.sort_by_key(|range| range.0);
 
@@ -185,7 +189,7 @@ fn collect_ranges(text: &str, tag: &str, category: usize, output: &mut Vec<(usiz
     }
 }
 
-fn fit_special_estimates(estimates: &mut [u64; 8], total: u64) {
+fn fit_special_estimates(estimates: &mut [u64; 9], total: u64) {
     let special_total = estimates[..CONVERSATION].iter().sum::<u64>();
     if special_total <= total || special_total == 0 {
         return;
@@ -207,5 +211,52 @@ fn fit_special_estimates(estimates: &mut [u64; 8], total: u64) {
         }
         estimates[index] += 1;
         remainder -= 1;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dynamic_schemas_and_project_mcp_catalog_are_reported_separately() {
+        let tool = ToolDefinition {
+            name: "dynamic_search".into(),
+            description: "Search".into(),
+            parameters: serde_json::json!({"type": "object", "properties": {
+                "query": {"type": "string"}
+            }}),
+        };
+        let message = CanonicalMessage::text(
+            "request-context:mcp",
+            crate::model::Role::User,
+            Origin::Prompt,
+            "<mcp_meta_tools><server>docs</server></mcp_meta_tools>",
+        );
+        let snapshot = breakdown(
+            100_000,
+            128_000,
+            None,
+            "",
+            &[tool],
+            &HashSet::from(["dynamic_search".into()]),
+            &[message],
+        )
+        .unwrap();
+
+        let dynamic_mcp = snapshot
+            .categories
+            .iter()
+            .find(|category| category.id == "dynamic_mcp")
+            .unwrap();
+        let mcp_context = snapshot
+            .categories
+            .iter()
+            .find(|category| category.id == "mcp_context")
+            .unwrap();
+        assert_eq!(dynamic_mcp.label, "Dynamic MCP tool schemas");
+        assert_eq!(mcp_context.label, "MCP catalog context");
+        assert!(dynamic_mcp.character_count.unwrap() > 0);
+        assert!(mcp_context.character_count.unwrap() > 0);
     }
 }

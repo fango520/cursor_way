@@ -72,7 +72,7 @@
       "type": "function",
       "function": {
         "name": "CallMcpTool",
-        "description": "Call an MCP tool by server identifier and tool name with arbitrary JSON arguments. Use the matching descriptor in <mcp_meta_tools>: follow its inline input_schema, or read its definition_path when the schema is stored in a file. Call listed tools directly; do not call GetMcpTools first. If Cursor returns an MCP error, inspect it, correct the arguments or authentication, and retry only when appropriate.\n\nExample:\n{\n  \"server\": \"my-mcp-server\",\n  \"toolName\": \"search\",\n  \"description\": \"Search the public docs for the example API\",\n  \"arguments\": { \"query\": \"example\", \"limit\": 10 }\n}",
+        "description": "Call an MCP tool by server identifier and tool name with arbitrary JSON arguments. Use the matching descriptor in <mcp_meta_tools> to identify the server and tool. Read its definition_path when present; otherwise call GetMcpTools for that specific server and tool to retrieve its schema before calling it. Do not fetch the full catalog unless necessary. If Cursor returns an MCP error, inspect it, correct the arguments or authentication, and retry only when appropriate.\n\nExample:\n{\n  \"server\": \"my-mcp-server\",\n  \"toolName\": \"search\",\n  \"description\": \"Search the public docs for the example API\",\n  \"arguments\": { \"query\": \"example\", \"limit\": 10 }\n}",
         "parameters": {
           "type": "object",
           "properties": {

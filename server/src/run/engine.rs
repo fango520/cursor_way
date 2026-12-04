@@ -272,6 +272,7 @@ impl RunEngine {
                     call_id,
                     run_id: prepared.run_id.to_string(),
                     conversation_id: prepared.conversation_id.to_string(),
+                    use_conversation_cache_key: true,
                     provider_call_index,
                     request: request.clone(),
                 };
@@ -427,6 +428,20 @@ impl RunEngine {
                                     Ok(messages) => messages,
                                     Err(error) => return (RunOutcome::Failed(error.into()), usage),
                                 };
+                            if matches!(&cycle_failure.failure, RunFailure::Provider(message)
+                                if super::compaction::is_request_payload_overflow(message))
+                                && !super::compaction::has_compactable_messages(
+                                    &messages,
+                                    &prepared.initial_messages,
+                                )
+                            {
+                                tracing::warn!(
+                                    provider_call_index,
+                                    checkpoint_id = checkpoint.0,
+                                    "provider request payload exceeds its byte limit and no prior history can be compacted"
+                                );
+                                return (RunOutcome::Failed(cycle_failure.failure), usage);
+                            }
                             match self
                                 .auto_compact(prepared, checkpoint, &messages, client, cancellation)
                                 .await
@@ -814,6 +829,7 @@ impl RunEngine {
             call_id: format!("{}:{provider_call_index}", prepared.run_id),
             run_id: prepared.run_id.to_string(),
             conversation_id: prepared.conversation_id.to_string(),
+            use_conversation_cache_key: true,
             provider_call_index,
             request: crate::model::ModelRequest {
                 prompt: crate::model::PromptSpec {

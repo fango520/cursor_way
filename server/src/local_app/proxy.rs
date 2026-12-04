@@ -3,7 +3,7 @@ use std::{net::SocketAddr, sync::Arc};
 
 use hudsucker::{
     certificate_authority::RcgenAuthority,
-    hyper::{Request, Uri},
+    hyper::{Method, Request, Response, StatusCode, Uri},
     rustls::crypto::aws_lc_rs,
     Body, HttpContext, HttpHandler, Proxy, RequestOrResponse,
 };
@@ -12,7 +12,10 @@ use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
 use parking_lot::RwLock;
 
 use crate::{
-    api::cursor::proxy::UPSTREAM_URL_HEADER, cursor::services::tab::is_tab_path, store::TabMode,
+    api::cursor::proxy::{CAPTURE_REQUEST_ID_HEADER, UPSTREAM_URL_HEADER},
+    cursor::services::tab::is_tab_path,
+    local_app::{CursorCaptureDiagnostics, CursorCaptureStage},
+    store::TabMode,
     Error, Result,
 };
 
@@ -47,6 +50,7 @@ impl ProxyRuntime {
         ca: LoadedCa,
         requested_port: u16,
         tab_mode: Arc<RwLock<TabMode>>,
+        capture: CursorCaptureDiagnostics,
     ) -> Result<(String, u16)> {
         if let Some(url) = self.url() {
             return Ok((url, self.port.unwrap_or_default()));
@@ -59,7 +63,13 @@ impl ProxyRuntime {
             .with_listener(listener)
             .with_ca(authority)
             .with_rustls_connector(aws_lc_rs::default_provider())
-            .with_http_handler(CursorRelay { backend, tab_mode })
+            .with_http_handler(CursorRelay {
+                backend,
+                tab_mode,
+                capture,
+                connect_host: None,
+                response_request: None,
+            })
             .with_graceful_shutdown(async move {
                 let _ = done.await;
             })
@@ -104,6 +114,18 @@ async fn bind_proxy_listener(requested_port: u16) -> Result<TcpListener> {
 struct CursorRelay {
     backend: SocketAddr,
     tab_mode: Arc<RwLock<TabMode>>,
+    capture: CursorCaptureDiagnostics,
+    connect_host: Option<String>,
+    response_request: Option<CapturedRequest>,
+}
+
+#[derive(Clone)]
+struct CapturedRequest {
+    request_id: String,
+    host: String,
+    method: String,
+    path: String,
+    route: &'static str,
 }
 
 impl HttpHandler for CursorRelay {
@@ -113,18 +135,69 @@ impl HttpHandler for CursorRelay {
         mut request: Request<Body>,
     ) -> RequestOrResponse {
         let original = request.uri().clone();
-        let locally_routed = should_route_locally(original.path(), *self.tab_mode.read());
-        if is_cursor_host(original.host().unwrap_or_default()) && locally_routed {
-            if let Ok(value) = original.to_string().parse() {
-                request.headers_mut().insert(UPSTREAM_URL_HEADER, value);
+        let host = request_host(&request);
+        if request.method() == Method::CONNECT {
+            if let Some(host) = host.filter(|host| is_cursor_host(host)) {
+                self.connect_host = Some(host.to_owned());
+                self.capture.record(
+                    CursorCaptureStage::ConnectReceived,
+                    None,
+                    Some(host),
+                    Some(Method::CONNECT.as_str()),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                );
             }
-            let path = original
-                .path_and_query()
-                .map(|value| value.as_str())
-                .unwrap_or("/");
-            if let Ok(uri) = format!("http://{}{}", self.backend, path).parse::<Uri>() {
-                *request.uri_mut() = uri;
+            return request.into();
+        }
+
+        if let Some(host) = host.filter(|host| is_cursor_host(host)) {
+            let tab_mode = *self.tab_mode.read();
+            let route = if should_route_locally(original.path(), tab_mode) {
+                "local_backend"
+            } else {
+                "tab_direct"
+            };
+            let path = original.path().to_owned();
+            let request_id = uuid::Uuid::new_v4().to_string();
+            let captured = CapturedRequest {
+                request_id: request_id.clone(),
+                host: host.to_owned(),
+                method: request.method().to_string(),
+                path: path.clone(),
+                route,
+            };
+            self.capture.record(
+                CursorCaptureStage::DecryptedRequest,
+                Some(&request_id),
+                Some(host),
+                Some(request.method().as_str()),
+                Some(&path),
+                Some(route),
+                None,
+                None,
+                None,
+            );
+            if route == "local_backend" {
+                request.headers_mut().insert(
+                    CAPTURE_REQUEST_ID_HEADER,
+                    request_id
+                        .parse()
+                        .expect("generated UUID is a valid header value"),
+                );
+                if let Ok(value) = original.to_string().parse() {
+                    request.headers_mut().insert(UPSTREAM_URL_HEADER, value);
+                }
+                if let Some(uri) =
+                    local_route_uri(request.method(), &original, self.backend, tab_mode)
+                {
+                    *request.uri_mut() = uri;
+                }
             }
+            self.response_request = Some(captured);
         }
         request.into()
     }
@@ -134,10 +207,23 @@ impl HttpHandler for CursorRelay {
         _ctx: &HttpContext,
         request: &Request<Body>,
     ) -> bool {
-        request
-            .uri()
-            .authority()
-            .is_some_and(|authority| is_cursor_host(authority.host()))
+        let host = request.uri().authority().map(|authority| authority.host());
+        let intercept = host.is_some_and(is_cursor_host);
+        if let Some(host) = host.filter(|host| is_cursor_host(host)) {
+            self.connect_host = Some(host.to_owned());
+            self.capture.record(
+                CursorCaptureStage::ConnectInterception,
+                None,
+                Some(host),
+                Some(Method::CONNECT.as_str()),
+                None,
+                Some("intercepted"),
+                None,
+                None,
+                None,
+            );
+        }
+        intercept
     }
 
     async fn should_intercept_tls(
@@ -145,8 +231,83 @@ impl HttpHandler for CursorRelay {
         _ctx: &HttpContext,
         hello: hudsucker::rustls::server::ClientHello<'_>,
     ) -> bool {
-        hello.server_name().is_some_and(is_cursor_host)
+        let sni = hello.server_name();
+        let connect_host = self.connect_host.as_deref();
+        let cursor_connection =
+            connect_host.is_some_and(is_cursor_host) || sni.is_some_and(is_cursor_host);
+        let intercept = sni.is_some_and(is_cursor_host);
+        if cursor_connection {
+            self.capture.record(
+                CursorCaptureStage::TlsClientHello,
+                None,
+                sni.filter(|host| is_cursor_host(host))
+                    .or(connect_host.filter(|host| is_cursor_host(host))),
+                None,
+                None,
+                Some(if intercept { "intercepted" } else { "tunneled" }),
+                None,
+                Some(if sni.is_some() {
+                    "sni_received"
+                } else {
+                    "sni_missing"
+                }),
+                None,
+            );
+        }
+        intercept
     }
+
+    async fn handle_response(
+        &mut self,
+        _ctx: &HttpContext,
+        response: Response<Body>,
+    ) -> Response<Body> {
+        if let Some(request) = &self.response_request {
+            self.capture.record(
+                CursorCaptureStage::ProxyResponse,
+                Some(&request.request_id),
+                Some(&request.host),
+                Some(&request.method),
+                Some(&request.path),
+                Some(request.route),
+                Some(response.status().as_u16()),
+                None,
+                None,
+            );
+        }
+        response
+    }
+
+    async fn handle_error(
+        &mut self,
+        _ctx: &HttpContext,
+        _error: hudsucker::hyper_util::client::legacy::Error,
+    ) -> Response<Body> {
+        if let Some(request) = &self.response_request {
+            self.capture.record(
+                CursorCaptureStage::ProxyError,
+                Some(&request.request_id),
+                Some(&request.host),
+                Some(&request.method),
+                Some(&request.path),
+                Some(request.route),
+                Some(StatusCode::BAD_GATEWAY.as_u16()),
+                Some("proxy_forward"),
+                None,
+            );
+        }
+        Response::builder()
+            .status(StatusCode::BAD_GATEWAY)
+            .body(Body::empty())
+            .expect("static proxy error response")
+    }
+}
+
+fn request_host(request: &Request<Body>) -> Option<&str> {
+    request
+        .uri()
+        .host()
+        .or_else(|| request.uri().authority().map(|authority| authority.host()))
 }
 
 pub fn is_cursor_host(host: &str) -> bool {
@@ -154,45 +315,24 @@ pub fn is_cursor_host(host: &str) -> bool {
     matches!(host.as_str(), "api2.cursor.sh" | "api3.cursor.sh") || host.ends_with(".cursor.sh")
 }
 
-fn is_local_path(path: &str) -> bool {
-    matches!(
-        path,
-        "/agent.v1.AgentService/RunSSE"
-            | "/aiserver.v1.BidiService/BidiAppend"
-            | "/aiserver.v1.AiService/AvailableDocs"
-            | "/aiserver.v1.DashboardService/GetEffectiveUserPlugins"
-            | "/aiserver.v1.DashboardService/GetUserPrivacyMode"
-            | "/agent.v1.AgentService/UpdateConversationMetadata"
-            | "/aiserver.v1.AiService/GetServerConfig"
-            | "/aiserver.v1.ServerConfigService/GetServerConfig"
-            | "/aiserver.v1.AiService/AvailableModels"
-            | "/agent.v1.AgentService/GetUsableModels"
-            | "/aiserver.v1.AiService/GetUsableModels"
-            | "/agent.v1.AgentService/GetDefaultModelForCli"
-            | "/aiserver.v1.AiService/GetDefaultModelForCli"
-            | "/aiserver.v1.AiService/GetDefaultModel"
-            | "/aiserver.v1.AiService/GetDefaultModelNudgeData"
-            | "/aiserver.v1.AuthService/GetEmail"
-            | "/aiserver.v1.AuthService/GetUserMeta"
-            | "/aiserver.v1.DashboardService/GetMe"
-            | "/aiserver.v1.DashboardService/GetTeams"
-            | "/aiserver.v1.DashboardService/GetUserProfile"
-            | "/aiserver.v1.DashboardService/GetCurrentPeriodUsage"
-            | "/aiserver.v1.DashboardService/GetUsageLimitStatusAndActiveGrants"
-            | "/aiserver.v1.AiService/KnowledgeBaseAdd"
-            | "/aiserver.v1.AiService/KnowledgeBaseList"
-            | "/aiserver.v1.AiService/KnowledgeBaseUpdate"
-            | "/aiserver.v1.AiService/KnowledgeBaseRemove"
-            | "/aiserver.v1.AiService/WriteGitCommitMessage"
-            | "/aiserver.v1.NetworkService/IsConnected"
-            | "/aiserver.v1.AnalyticsService/BootstrapStatsig"
-            | "/auth/full_stripe_profile"
-            | "/auth/stripe_profile"
-    )
+fn should_route_locally(path: &str, tab_mode: TabMode) -> bool {
+    !is_tab_path(path) || tab_mode != TabMode::Direct
 }
 
-fn should_route_locally(path: &str, tab_mode: TabMode) -> bool {
-    is_local_path(path) || (is_tab_path(path) && tab_mode != TabMode::Direct)
+fn local_route_uri(
+    method: &Method,
+    original: &Uri,
+    backend: SocketAddr,
+    tab_mode: TabMode,
+) -> Option<Uri> {
+    if *method == Method::CONNECT || !should_route_locally(original.path(), tab_mode) {
+        return None;
+    }
+    let path = original
+        .path_and_query()
+        .map(|value| value.as_str())
+        .unwrap_or("/");
+    format!("http://{backend}{path}").parse().ok()
 }
 
 #[cfg(test)]
@@ -200,23 +340,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cursor_cli_transport_and_model_metadata_routes_stay_local() {
-        for path in [
+    fn non_tab_cursor_requests_use_the_local_backend() {
+        assert!(should_route_locally(
             "/aiserver.v1.AiService/GetServerConfig",
-            "/aiserver.v1.ServerConfigService/GetServerConfig",
-            "/agent.v1.AgentService/GetDefaultModelForCli",
-            "/aiserver.v1.AiService/GetDefaultModelForCli",
-            "/aiserver.v1.AiService/GetDefaultModel",
-            "/aiserver.v1.AiService/GetDefaultModelNudgeData",
-            "/aiserver.v1.AiService/AvailableDocs",
-            "/aiserver.v1.DashboardService/GetEffectiveUserPlugins",
-            "/aiserver.v1.DashboardService/GetUserPrivacyMode",
-            "/aiserver.v1.AuthService/GetUserMeta",
-            "/agent.v1.AgentService/UpdateConversationMetadata",
-            "/auth/full_stripe_profile",
-            "/auth/stripe_profile",
-        ] {
-            assert!(is_local_path(path), "{path} must not reach Cursor upstream");
-        }
+            TabMode::Direct
+        ));
+        assert!(should_route_locally(
+            "/unknown/cursor/path",
+            TabMode::Direct
+        ));
+    }
+
+    #[test]
+    fn tab_direct_keeps_tab_paths_out_of_the_local_backend() {
+        let path = "/aiserver.v1.AiService/StreamCpp";
+        assert!(!should_route_locally(path, TabMode::Direct));
+        assert!(should_route_locally(path, TabMode::Public));
+        assert!(should_route_locally(path, TabMode::Custom));
+
+        let original: Uri = format!("https://api2.cursor.sh{path}").parse().unwrap();
+        let backend = "127.0.0.1:3000".parse().unwrap();
+        assert!(local_route_uri(&Method::POST, &original, backend, TabMode::Direct).is_none());
+    }
+
+    #[test]
+    fn connect_requests_are_never_rewritten() {
+        let original: Uri = "api2.cursor.sh:443".parse().unwrap();
+        let backend = "127.0.0.1:3000".parse().unwrap();
+        assert!(local_route_uri(&Method::CONNECT, &original, backend, TabMode::Public).is_none());
+    }
+
+    #[test]
+    fn local_rewrite_preserves_path_and_query_for_backend_forwarding() {
+        let original: Uri = "https://api3.cursor.sh/unknown/path?token=private"
+            .parse()
+            .unwrap();
+        let backend = "127.0.0.1:3000".parse().unwrap();
+        let rewritten =
+            local_route_uri(&Method::POST, &original, backend, TabMode::Public).unwrap();
+        assert_eq!(
+            rewritten.to_string(),
+            "http://127.0.0.1:3000/unknown/path?token=private"
+        );
     }
 }

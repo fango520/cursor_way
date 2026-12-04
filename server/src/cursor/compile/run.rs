@@ -133,7 +133,7 @@ pub(crate) async fn prepare(
         starts_turn,
         compacting,
         background_completion,
-    } = action(request)?;
+    } = action(request_id, request)?;
     let checkpoint_mode = if request.subagent_type_name.is_some() {
         Mode::Subagent
     } else {
@@ -153,10 +153,7 @@ pub(crate) async fn prepare(
     let mut checkpoint_prompt = compiler.prompt_spec(
         checkpoint_mode,
         &model,
-        &dynamic
-            .values()
-            .map(|(_, definition)| definition.clone())
-            .collect::<Vec<_>>(),
+        &context::prompt_dynamic_mcp_tools(&dynamic, &request_context, model.context_window_tokens),
         request.suppress_subagent_progress_update_tool == Some(true),
     )?;
     if subagents_disabled {
@@ -399,7 +396,7 @@ fn execution_run_id(request_id: &str) -> RunId {
     RunId::new(format!("{request_id}:{}", &execution_id[..8]))
 }
 
-fn action(request: &pb::AgentRunRequest) -> Result<ActionProjection> {
+fn action(request_id: &str, request: &pb::AgentRunRequest) -> Result<ActionProjection> {
     let conversation_mode = request
         .conversation_state
         .as_ref()
@@ -431,15 +428,28 @@ fn action(request: &pb::AgentRunRequest) -> Result<ActionProjection> {
             } else {
                 user.mode
             };
+            let mut user = user.clone();
             if user.message_id.is_empty() {
-                return Err(Error::Protocol(
-                    "Cursor user message action has no message_id".into(),
-                ));
+                if request
+                    .subagent_type_name
+                    .as_deref()
+                    .is_none_or(str::is_empty)
+                {
+                    return Err(Error::Protocol(
+                        "Cursor user message action has no message_id".into(),
+                    ));
+                }
+                let child_id = request
+                    .run_id
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                    .unwrap_or(request_id);
+                user.message_id = format!("subagent-run:{child_id}");
             }
             if user.text.trim() == "/summarize" {
                 return Ok(ActionProjection {
                     mode,
-                    turn_user: Some(user.clone()),
+                    turn_user: Some(user),
                     action_context: String::new(),
                     event_id: None,
                     input_id: None,
@@ -464,7 +474,7 @@ fn action(request: &pb::AgentRunRequest) -> Result<ActionProjection> {
             let input_id = format!("cursor:user:{}", user.message_id);
             Ok(ActionProjection {
                 mode,
-                turn_user: Some(user.clone()),
+                turn_user: Some(user),
                 action_context: context.join("\n\n"),
                 event_id: None,
                 input_id: Some(input_id),

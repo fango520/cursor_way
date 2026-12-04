@@ -107,6 +107,8 @@ export interface CursorHarnessStatus {
   proxy_url: string | null;
   ca_install_command: string | null;
   cursor_running: boolean;
+  cursor_version: string | null;
+  cursor_install_path: string | null;
   restart_required: boolean;
 }
 
@@ -181,14 +183,26 @@ export interface NetworkDiagnosticItem {
   detail: string;
   suggestion?: string;
   durationMs?: number;
+  steps?: NetworkDiagnosticStep[];
+}
+
+export interface NetworkDiagnosticStep {
+  title: string;
+  status: "success" | "warning" | "error" | "info";
+  detail: string;
 }
 
 export interface NetworkDiagnosticResult {
-  overallStatus: "success" | "warning" | "error";
+  overallStatus: "success" | "warning" | "error" | "info";
   summary: string;
   checkedAt: string;
   items: NetworkDiagnosticItem[];
 }
+
+export type NetworkDiagnosticEvent =
+  | { type: "progress"; key: string; title: string; completed: number; total: number }
+  | { type: "item"; item: NetworkDiagnosticItem; completed: number; total: number }
+  | { type: "complete"; result: NetworkDiagnosticResult };
 
 export interface ConfigTransferResult {
   path: string;
@@ -588,6 +602,64 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+async function requestNetworkDiagnostics(
+  onEvent: (event: NetworkDiagnosticEvent) => void,
+  signal?: AbortSignal,
+): Promise<NetworkDiagnosticResult> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_ROOT}/network/diagnostics`, {
+      headers: { accept: "text/event-stream, application/json" },
+      signal,
+    });
+  } catch (cause) {
+    if (signal?.aborted) throw cause;
+    throw new Error(t("无法连接本地管理服务"), { cause });
+  }
+  if (!response.ok) {
+    throw new Error(`${t("测试失败")} (${response.status})`);
+  }
+
+  if (!response.headers.get("content-type")?.includes("text/event-stream")) {
+    const result = await response.json() as NetworkDiagnosticResult;
+    onEvent({ type: "complete", result });
+    return result;
+  }
+  if (!response.body) throw new Error(t("测试失败"));
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let pending = "";
+  let result: NetworkDiagnosticResult | null = null;
+  const consume = (block: string) => {
+    const data = block
+      .split(/\r?\n/)
+      .filter((line) => line.startsWith("data:"))
+      .map((line) => line.slice(5).trimStart())
+      .join("\n");
+    if (!data) return;
+    const event = JSON.parse(data) as NetworkDiagnosticEvent;
+    onEvent(event);
+    if (event.type === "complete") result = event.result;
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      pending += decoder.decode(value, { stream: !done });
+      const blocks = pending.split(/\r?\n\r?\n/);
+      pending = blocks.pop() ?? "";
+      for (const block of blocks) consume(block);
+      if (done) break;
+    }
+    if (pending.trim()) consume(pending);
+  } finally {
+    reader.releaseLock();
+  }
+  if (!result) throw new Error(t("测试失败"));
+  return result;
+}
+
 export const api = {
   models: () => request<Model[]>("/models"),
   createModels: (models: ModelInput[]) => request<Model[]>("/models", { method: "POST", body: JSON.stringify({ models }) }),
@@ -612,7 +684,8 @@ export const api = {
   },
   cursorHarness: () => request<CursorHarnessStatus>("/harness/cursor/status"),
   cursorRunMode: () => request<CursorRunModeStatus>("/harness/cursor/run-mode"),
-  networkDiagnostics: () => request<NetworkDiagnosticResult>("/network/diagnostics"),
+  networkDiagnostics: (onEvent: (event: NetworkDiagnosticEvent) => void, signal?: AbortSignal) =>
+    requestNetworkDiagnostics(onEvent, signal),
   exportConfig: (path: string) => request<ConfigTransferResult>("/settings/config/export", { method: "POST", body: JSON.stringify({ path }) }),
   importConfig: (path: string) => request<ConfigTransferResult>("/settings/config/import", { method: "POST", body: JSON.stringify({ path }) }),
   initializeCursorCa: () => request<CursorHarnessStatus>("/harness/cursor/ca/initialize", { method: "POST" }),

@@ -9,6 +9,7 @@ use std::{fs, path::PathBuf, sync::Arc, time::Duration};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::{DateTime, Local, NaiveDateTime, TimeZone, Utc};
+use futures_util::future::BoxFuture;
 use reqwest::{header, StatusCode};
 use ring::{
     rand::SystemRandom,
@@ -16,7 +17,7 @@ use ring::{
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
 
 use crate::{
     config, model::ModelConfigInput, network::NetworkClients, store::Store, Error, Result,
@@ -33,6 +34,8 @@ const STATE_FILE: &str = "license-v2.json";
 const ACTIVATION_NETWORK_ERROR_MESSAGE: &str =
     "请求未到达激活端点，可能是网络切换代理切换导致，请右下角任务栏右键退出软件，重新打开软件后重试。";
 
+type BeforeLogoutHook = Arc<dyn Fn() -> BoxFuture<'static, Result<()>> + Send + Sync>;
+
 #[derive(Clone)]
 pub struct LicenseService {
     store: Store,
@@ -40,6 +43,7 @@ pub struct LicenseService {
     app_version: String,
     state_path: Arc<PathBuf>,
     operation: Arc<Mutex<()>>,
+    before_logout: Arc<RwLock<Option<BeforeLogoutHook>>>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -126,6 +130,12 @@ enum LicenseFailure {
     Local(Error),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RecoveryOutcome {
+    Ready,
+    LicenseExpired,
+}
+
 impl From<Error> for LicenseFailure {
     fn from(value: Error) -> Self {
         Self::Local(value)
@@ -143,6 +153,10 @@ impl LicenseFailure {
     fn is_invalid_refresh_token(&self) -> bool {
         matches!(self, Self::Api { code, .. } if code == "1006")
     }
+
+    fn is_expired_license(&self) -> bool {
+        matches!(self, Self::Api { message, .. } if is_expired_license_message(message))
+    }
 }
 
 fn activation_transport_error(endpoint: &str) -> Option<Error> {
@@ -159,6 +173,30 @@ fn reactivation_error(error: Error) -> Error {
     }
 }
 
+fn is_expired_license_message(message: &str) -> bool {
+    let message = message.to_ascii_lowercase();
+    let expired = ["过期", "到期", "expired"]
+        .iter()
+        .any(|marker| message.contains(marker));
+    expired
+        && ((message.contains("卡密") || message.contains("激活码"))
+            || message.contains("license code")
+            || message.contains("license key")
+            || (message.contains("license") && !message.contains("token")))
+}
+
+fn clear_authorization_state(state: &mut StoredState, secret: &mut StoredSecret) {
+    secret.access_token.clear();
+    secret.refresh_token.clear();
+    secret.license_code.clear();
+    state.status = "inactive".into();
+    state.license_code_masked.clear();
+    state.access_token_expires_at = None;
+    state.refresh_token_expires_at = None;
+    state.synced_at_ms = None;
+    state.data = serde_json::json!({});
+}
+
 impl LicenseService {
     pub fn new(store: Store, clients: NetworkClients, app_version: String) -> Result<Self> {
         Ok(Self {
@@ -167,7 +205,15 @@ impl LicenseService {
             app_version,
             state_path: Arc::new(config::managed_data_dir()?.join(STATE_FILE)),
             operation: Arc::new(Mutex::new(())),
+            before_logout: Arc::new(RwLock::new(None)),
         })
+    }
+
+    pub(crate) async fn set_before_logout_hook(
+        &self,
+        hook: impl Fn() -> BoxFuture<'static, Result<()>> + Send + Sync + 'static,
+    ) {
+        *self.before_logout.write().await = Some(Arc::new(hook));
     }
 
     pub async fn status(&self) -> Result<LicenseStatus> {
@@ -239,18 +285,39 @@ impl LicenseService {
         let mut secret = self.load_secret(&state)?;
         let key_pair = self.key_pair(&secret)?;
         if token_expires_soon(state.access_token_expires_at.as_deref()) {
-            self.refresh_with_reactivation(&mut state, &mut secret, &key_pair)
-                .await?;
+            if self
+                .refresh_with_reactivation(&mut state, &mut secret, &key_pair)
+                .await?
+                == RecoveryOutcome::LicenseExpired
+            {
+                return Ok(public_status(&state));
+            }
         }
         let response = self.sync_request(&state, &secret, &key_pair).await;
         let data = match response {
             Ok(data) => data,
-            Err(LicenseFailure::Api { code, .. }) if code == "1021" || code == "1006" => {
-                self.refresh_with_reactivation(&mut state, &mut secret, &key_pair)
+            Err(error) if error.is_expired_license() => {
+                self.clear_local_authorization(&mut state, &mut secret)
                     .await?;
-                self.sync_request(&state, &secret, &key_pair)
-                    .await
-                    .map_err(LicenseFailure::into_error)?
+                return Ok(public_status(&state));
+            }
+            Err(LicenseFailure::Api { code, .. }) if code == "1021" || code == "1006" => {
+                if self
+                    .refresh_with_reactivation(&mut state, &mut secret, &key_pair)
+                    .await?
+                    == RecoveryOutcome::LicenseExpired
+                {
+                    return Ok(public_status(&state));
+                }
+                match self.sync_request(&state, &secret, &key_pair).await {
+                    Ok(data) => data,
+                    Err(error) if error.is_expired_license() => {
+                        self.clear_local_authorization(&mut state, &mut secret)
+                            .await?;
+                        return Ok(public_status(&state));
+                    }
+                    Err(error) => return Err(error.into_error()),
+                }
             }
             Err(error) => return Err(error.into_error()),
         };
@@ -272,8 +339,13 @@ impl LicenseService {
         }
         let key_pair = self.key_pair(&secret)?;
         if token_expires_soon(state.access_token_expires_at.as_deref()) {
-            self.refresh_with_reactivation(&mut state, &mut secret, &key_pair)
-                .await?;
+            if self
+                .refresh_with_reactivation(&mut state, &mut secret, &key_pair)
+                .await?
+                == RecoveryOutcome::LicenseExpired
+            {
+                return Err(Error::Provider("卡密已过期，已自动退出授权".into()));
+            }
         }
 
         let page = input.page.clamp(1, 100_000);
@@ -324,12 +396,22 @@ impl LicenseService {
                 .await
             {
                 Ok(data) => break data,
+                Err(error) if error.is_expired_license() => {
+                    self.clear_local_authorization(&mut state, &mut secret)
+                        .await?;
+                    return Err(Error::Provider("卡密已过期，已自动退出授权".into()));
+                }
                 Err(LicenseFailure::Api { code, .. })
                     if (code == "1021" || code == "1006") && !refresh_retried =>
                 {
                     refresh_retried = true;
-                    self.refresh_with_reactivation(&mut state, &mut secret, &key_pair)
-                        .await?;
+                    if self
+                        .refresh_with_reactivation(&mut state, &mut secret, &key_pair)
+                        .await?
+                        == RecoveryOutcome::LicenseExpired
+                    {
+                        return Err(Error::Provider("卡密已过期，已自动退出授权".into()));
+                    }
                 }
                 Err(LicenseFailure::Api {
                     code,
@@ -391,48 +473,9 @@ impl LicenseService {
     pub async fn logout(&self) -> Result<LicenseStatus> {
         let _operation = self.operation.lock().await;
         let mut state = self.load_state()?;
-        let mut secret = self.load_secret(&state)?;
-        if !secret.access_token.is_empty() {
-            let key_pair = self.key_pair(&secret)?;
-            let payload = serde_json::json!({
-                "access_token": secret.access_token,
-                "license_token": secret.access_token,
-                "device_id": state.device_id,
-                "app_version": self.app_version,
-                "platform": std::env::consts::OS,
-            });
-            let request = self
-                .request(
-                    &key_pair,
-                    "/license/logout",
-                    payload,
-                    Some(&secret.access_token),
-                    &[
-                        &secret.access_token,
-                        &state.device_id,
-                        &self.app_version,
-                        std::env::consts::OS,
-                    ],
-                )
-                .await;
-            if let Err(error) = request {
-                if !matches!(error, LicenseFailure::Api { ref code, .. } if code == "1006" || code == "1010")
-                {
-                    return Err(error.into_error());
-                }
-            }
-        }
-        secret.access_token.clear();
-        secret.refresh_token.clear();
-        secret.license_code.clear();
-        state.status = "inactive".into();
-        state.license_code_masked.clear();
-        state.access_token_expires_at = None;
-        state.refresh_token_expires_at = None;
-        state.synced_at_ms = None;
-        state.data = serde_json::json!({});
-        self.store.clear_models().await?;
-        self.save(&state, &secret)?;
+        let mut secret = self.load_secret(&state).unwrap_or_default();
+        self.clear_local_authorization(&mut state, &mut secret)
+            .await?;
         Ok(public_status(&state))
     }
 
@@ -488,17 +531,8 @@ impl LicenseService {
             .await
         };
         response.map_err(LicenseFailure::into_error)?;
-        secret.access_token.clear();
-        secret.refresh_token.clear();
-        secret.license_code.clear();
-        state.status = "inactive".into();
-        state.license_code_masked.clear();
-        state.access_token_expires_at = None;
-        state.refresh_token_expires_at = None;
-        state.synced_at_ms = None;
-        state.data = serde_json::json!({});
-        self.store.clear_models().await?;
-        self.save(&state, &secret)?;
+        self.clear_local_authorization(&mut state, &mut secret)
+            .await?;
         Ok(public_status(&state))
     }
 
@@ -596,7 +630,7 @@ impl LicenseService {
         state: &mut StoredState,
         secret: &mut StoredSecret,
         key_pair: &Ed25519KeyPair,
-    ) -> Result<()> {
+    ) -> Result<RecoveryOutcome> {
         if token_is_expired(state.refresh_token_expires_at.as_deref()) {
             return self
                 .reactivate_with_saved_code(state, secret, key_pair)
@@ -604,7 +638,11 @@ impl LicenseService {
         }
 
         match self.refresh(state, secret, key_pair).await {
-            Ok(()) => Ok(()),
+            Ok(()) => Ok(RecoveryOutcome::Ready),
+            Err(error) if error.is_expired_license() => {
+                self.clear_local_authorization(state, secret).await?;
+                Ok(RecoveryOutcome::LicenseExpired)
+            }
             Err(error) if error.is_invalid_refresh_token() => {
                 self.reactivate_with_saved_code(state, secret, key_pair)
                     .await
@@ -618,16 +656,38 @@ impl LicenseService {
         state: &mut StoredState,
         secret: &mut StoredSecret,
         key_pair: &Ed25519KeyPair,
-    ) -> Result<()> {
+    ) -> Result<RecoveryOutcome> {
         let code = secret.license_code.clone();
         if code.is_empty() {
             return Err(Error::Provider(
                 "授权令牌已失效，且本地没有可用于自动重新激活的激活码，请联系客服".into(),
             ));
         }
-        self.activate_with_identity(state, secret, key_pair, &code)
+        match self
+            .activate_with_identity(state, secret, key_pair, &code)
             .await
-            .map_err(reactivation_error)
+        {
+            Ok(()) => Ok(RecoveryOutcome::Ready),
+            Err(error) if is_expired_license_message(&error.to_string()) => {
+                self.clear_local_authorization(state, secret).await?;
+                Ok(RecoveryOutcome::LicenseExpired)
+            }
+            Err(error) => Err(reactivation_error(error)),
+        }
+    }
+
+    async fn clear_local_authorization(
+        &self,
+        state: &mut StoredState,
+        secret: &mut StoredSecret,
+    ) -> Result<()> {
+        let hook = self.before_logout.read().await.clone();
+        if let Some(hook) = hook {
+            hook().await?;
+        }
+        clear_authorization_state(state, secret);
+        self.save(state, secret)?;
+        self.store.clear_models().await
     }
 
     fn ensure_identity(
@@ -1091,16 +1151,117 @@ fn http_message(status: StatusCode) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    use crate::network::NetworkClients;
+
+    #[tokio::test]
+    async fn logout_hook_stops_services_before_authorization_is_cleared() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::connect(&format!(
+            "sqlite://{}",
+            directory.path().join("license-test.db").display()
+        ))
+        .await
+        .unwrap();
+        let state_path = directory.path().join(STATE_FILE);
+        let service = LicenseService {
+            clients: NetworkClients::new(store.clone()),
+            store,
+            app_version: "test".into(),
+            state_path: Arc::new(state_path.clone()),
+            operation: Arc::new(Mutex::new(())),
+            before_logout: Arc::new(RwLock::new(None)),
+        };
+        let (mut state, mut secret) = active_license();
+        service.save(&state, &secret).unwrap();
+
+        let hook_called = Arc::new(AtomicBool::new(false));
+        let observed_path = state_path.clone();
+        let observed_hook_called = hook_called.clone();
+        service
+            .set_before_logout_hook(move || {
+                let state_path = observed_path.clone();
+                let hook_called = observed_hook_called.clone();
+                Box::pin(async move {
+                    let saved: StoredState = serde_json::from_slice(&fs::read(state_path)?)?;
+                    assert_eq!(saved.status, "active");
+                    hook_called.store(true, Ordering::SeqCst);
+                    Ok(())
+                })
+            })
+            .await;
+
+        service
+            .clear_local_authorization(&mut state, &mut secret)
+            .await
+            .unwrap();
+
+        assert!(hook_called.load(Ordering::SeqCst));
+        let saved: StoredState = serde_json::from_slice(&fs::read(state_path).unwrap()).unwrap();
+        assert_eq!(saved.status, "inactive");
+    }
+
+    #[tokio::test]
+    async fn failed_logout_hook_preserves_authorization() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::connect(&format!(
+            "sqlite://{}",
+            directory.path().join("license-test.db").display()
+        ))
+        .await
+        .unwrap();
+        let state_path = directory.path().join(STATE_FILE);
+        let service = LicenseService {
+            clients: NetworkClients::new(store.clone()),
+            store,
+            app_version: "test".into(),
+            state_path: Arc::new(state_path.clone()),
+            operation: Arc::new(Mutex::new(())),
+            before_logout: Arc::new(RwLock::new(None)),
+        };
+        let (mut state, mut secret) = active_license();
+        service.save(&state, &secret).unwrap();
+        service
+            .set_before_logout_hook(|| {
+                Box::pin(async { Err(Error::Config("proxy shutdown failed".into())) })
+            })
+            .await;
+
+        assert!(service
+            .clear_local_authorization(&mut state, &mut secret)
+            .await
+            .is_err());
+        let saved: StoredState = serde_json::from_slice(&fs::read(state_path).unwrap()).unwrap();
+        assert_eq!(saved.status, "active");
+    }
 
     #[test]
     fn activation_transport_failure_shows_network_recovery_instructions() {
         let error = activation_transport_error("/license/activate").unwrap();
-        assert_eq!(error.to_string(), ACTIVATION_NETWORK_ERROR_MESSAGE);
-        assert_eq!(
-            reactivation_error(error).to_string(),
-            ACTIVATION_NETWORK_ERROR_MESSAGE
-        );
+        assert!(matches!(
+            error,
+            Error::Provider(message) if message == ACTIVATION_NETWORK_ERROR_MESSAGE
+        ));
+        let error = activation_transport_error("/license/activate").unwrap();
+        assert!(matches!(
+            reactivation_error(error),
+            Error::Provider(message) if message == ACTIVATION_NETWORK_ERROR_MESSAGE
+        ));
         assert!(activation_transport_error("/license/refresh").is_none());
+    }
+
+    #[test]
+    fn only_explicit_license_code_expiry_is_classified_as_expired_license() {
+        assert!(is_expired_license_message("卡密已过期"));
+        assert!(is_expired_license_message("激活码已过期，请重新购买"));
+        assert!(is_expired_license_message("License code expired"));
+        assert!(!is_expired_license_message("access_token 已过期"));
+        assert!(!is_expired_license_message(
+            "refresh_token invalid, expired or revoked"
+        ));
+        assert!(!is_expired_license_message("License token expired"));
+        assert!(!is_expired_license_message("授权服务暂时不可用"));
     }
 
     fn active_license() -> (StoredState, StoredSecret) {
@@ -1121,6 +1282,29 @@ mod tests {
                 ..StoredSecret::default()
             },
         )
+    }
+
+    #[test]
+    fn clearing_authorization_removes_tokens_and_profile_but_keeps_device_identity() {
+        let (mut state, mut secret) = active_license();
+        state.device_id = "device-123".into();
+        state.device_public_key = "public-key".into();
+        secret.private_key_pkcs8 = "private-key".into();
+
+        clear_authorization_state(&mut state, &mut secret);
+
+        assert_eq!(state.status, "inactive");
+        assert!(state.license_code_masked.is_empty());
+        assert!(state.access_token_expires_at.is_none());
+        assert!(state.refresh_token_expires_at.is_none());
+        assert!(state.synced_at_ms.is_none());
+        assert_eq!(state.data, serde_json::json!({}));
+        assert_eq!(state.device_id, "device-123");
+        assert_eq!(state.device_public_key, "public-key");
+        assert!(secret.access_token.is_empty());
+        assert!(secret.refresh_token.is_empty());
+        assert!(secret.license_code.is_empty());
+        assert_eq!(secret.private_key_pkcs8, "private-key");
     }
 
     #[test]

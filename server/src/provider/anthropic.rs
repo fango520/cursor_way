@@ -72,6 +72,9 @@ impl Provider for AnthropicProvider {
                 "model": request.model.model_id, "system": system, "messages": messages,
                 "max_tokens": max_tokens, "stream": true
             });
+            let history_message_count = request.history.len();
+            let prompt_tool_count = request.prompt.tools.len();
+            let instruction_bytes = request.prompt.instructions.len();
             if !request.prompt.tools.is_empty() {
                 let tool_count = request.prompt.tools.len();
                 body["tools"] = json!(request.prompt.tools.iter().enumerate().map(|(index, tool)| {
@@ -88,6 +91,20 @@ impl Provider for AnthropicProvider {
             }
             apply_model(&mut body, &request.model)?;
             merge_extra_params(&mut body, &request.model.extra_params)?;
+            let request_bytes = serde_json::to_vec(&body)?.len();
+            if request_bytes >= 256 * 1024 {
+                tracing::warn!(
+                    call_id,
+                    request_bytes,
+                    system_bytes = json_value_bytes(body.get("system")),
+                    messages_bytes = json_value_bytes(body.get("messages")),
+                    tools_bytes = json_value_bytes(body.get("tools")),
+                    instruction_bytes,
+                    history_message_count,
+                    prompt_tool_count,
+                    "large Anthropic request payload"
+                );
+            }
             let request_headers = recorded_headers(
                 &config,
                 &[("content-type", "application/json"), ("anthropic-version", "2023-06-01")],
@@ -128,6 +145,7 @@ impl Provider for AnthropicProvider {
             let mut thinking_blocks = Vec::new();
             let mut finish = None;
             let mut saw_tool = false;
+            let mut refused = false;
             let mut terminal = false;
             let mut final_usage = None::<Usage>;
             while let Some(event) = tokio::select! {
@@ -216,7 +234,9 @@ impl Provider for AnthropicProvider {
                         if let Some(usage) = value.get("usage") {
                             merge_usage(final_usage.get_or_insert_default(), anthropic_usage(usage));
                         }
-                        finish = match value.pointer("/delta/stop_reason").and_then(Value::as_str) {
+                        let stop_reason = value.pointer("/delta/stop_reason").and_then(Value::as_str);
+                        refused |= stop_reason == Some("refusal");
+                        finish = match stop_reason {
                             Some("tool_use") => Some(FinishReason::ToolUse),
                             Some("max_tokens" | "model_context_window_exceeded") => Some(FinishReason::Length),
                             Some("end_turn" | "stop_sequence" | "pause_turn" | "refusal") => Some(FinishReason::Stop),
@@ -242,13 +262,7 @@ impl Provider for AnthropicProvider {
                         if let Some(usage) = final_usage {
                             yield ModelEvent::Usage(usage);
                         }
-                        let finish = match finish {
-                            Some(FinishReason::Length) => FinishReason::Length,
-                            _ if saw_tool => FinishReason::ToolUse,
-                            Some(finish) => finish,
-                            None => FinishReason::Stop,
-                        };
-                        yield ModelEvent::Done(finish);
+                        yield ModelEvent::Done(classify_finish(finish, saw_tool, refused)?);
                     }
                     _ => {}
                 }
@@ -267,19 +281,40 @@ impl Provider for AnthropicProvider {
                 }
                 if let Some(usage) = final_usage { yield ModelEvent::Usage(usage); }
                 terminal = true;
-                let finish = match finish {
-                    Some(FinishReason::Length) => FinishReason::Length,
-                    _ if saw_tool => FinishReason::ToolUse,
-                    Some(finish) => finish,
-                    None => FinishReason::Stop,
-                };
-                yield ModelEvent::Done(finish);
+                yield ModelEvent::Done(classify_finish(finish, saw_tool, refused)?);
             }
             if !terminal {
                 Err(Error::Provider("Anthropic stream ended without message_stop".into()))?;
             }
         })
     }
+}
+
+fn classify_finish(
+    finish: Option<FinishReason>,
+    saw_tool: bool,
+    refused: bool,
+) -> Result<FinishReason> {
+    if refused && saw_tool {
+        return Err(Error::Provider(format!(
+            "{} {}",
+            super::TOOL_REFUSAL_MARKER,
+            super::TOOL_REFUSAL_MESSAGE
+        )));
+    }
+    Ok(match finish {
+        Some(FinishReason::Length) => FinishReason::Length,
+        _ if refused => FinishReason::Stop,
+        _ if saw_tool => FinishReason::ToolUse,
+        Some(finish) => finish,
+        None => FinishReason::Stop,
+    })
+}
+
+fn json_value_bytes(value: Option<&Value>) -> usize {
+    value
+        .and_then(|value| serde_json::to_vec(value).ok())
+        .map_or(0, |bytes| bytes.len())
 }
 
 fn compatible_api_key(value: &str) -> &str {
@@ -591,6 +626,20 @@ fn anthropic_usage(value: &Value) -> Usage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refusal_cannot_finish_as_tool_use() {
+        let error = classify_finish(Some(FinishReason::ToolUse), true, true).unwrap_err();
+        assert!(super::super::is_terminal_provider_error(&error));
+        assert_eq!(
+            classify_finish(Some(FinishReason::Stop), false, true).unwrap(),
+            FinishReason::Stop
+        );
+        assert_eq!(
+            classify_finish(Some(FinishReason::Stop), true, false).unwrap(),
+            FinishReason::ToolUse
+        );
+    }
 
     #[test]
     fn compatible_api_key_removes_bearer_prefix() {

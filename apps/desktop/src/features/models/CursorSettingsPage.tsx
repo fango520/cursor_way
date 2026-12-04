@@ -354,7 +354,7 @@ export function CursorSettingsPage() {
         void enableCursor(true);
       }}
     >
-      <p>{t("检测到 Cursor 当前正在运行。为了让新的代理配置生效，需要重启 Cursor。请先保存工作；确认后会请求 Cursor 正常关闭，再自动重新打开。不会强制结束进程。")}</p>
+      <p>{t("检测到 Cursor 当前正在运行。为了让新的代理配置生效，需要重启 Cursor。请先保存所有工作；确认后会先请求正常关闭，若 8 秒内无法关闭，将强制结束 Cursor 并重新打开；未保存的更改可能丢失。")}</p>
     </ConfirmDialog>
     <Modal fullHeight open={draft !== null} title={editing ? t("编辑模型") : t("添加模型")} banner={draft && (editorTesting || editorTestState) ? <CursorModelTestResult state={editorTestState} testing={editorTesting} /> : undefined} busy={cursorBusy || savingAndTesting} onClose={() => { if (editing && editorTesting) void cancelModelTest(editing.model_hash); setDraft(null); setEditing(null); }} onSubmit={() => void save()} submitLabel={t("保存")} secondaryAction={<button type="button" className={controls.secondary} disabled={cursorBusy || savingAndTesting} onClick={() => void (editorTesting && editing ? cancelModelTest(editing.model_hash) : saveAndTest())}>{savingAndTesting ? t("处理中…") : editorTesting ? t("取消测试") : t("保存并测试")}</button>}>
       {draft && <>

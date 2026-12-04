@@ -25,14 +25,16 @@ use crate::{
         },
         transport::{TransportParent, TransportRegistry},
     },
+    local_app::CursorCaptureDiagnostics,
     Result,
 };
 
 pub fn router(
     registry: TransportRegistry,
     clients: crate::network::NetworkClients,
+    capture: CursorCaptureDiagnostics,
 ) -> Result<Router> {
-    let proxy = CursorProxy::cursor(clients);
+    let proxy = CursorProxy::cursor(clients, capture);
     let knowledge = knowledge::KnowledgeService::managed()?;
     Ok(router_with_proxy(registry, proxy, knowledge))
 }
@@ -374,13 +376,10 @@ fn parent_headers(headers: &HeaderMap) -> Result<Option<TransportParent>> {
     let tool_call_id = header_text(headers, "x-parent-agent-tool-call-id")?;
     match (request_id, tool_call_id) {
         (None, None) => Ok(None),
-        (Some(request_id), Some(tool_call_id)) => Ok(Some(TransportParent {
-            request_id: request_id.into(),
-            tool_call_id: tool_call_id.into(),
+        (request_id, tool_call_id) => Ok(Some(TransportParent {
+            request_id: request_id.map(str::to_owned),
+            tool_call_id: tool_call_id.map(str::to_owned),
         })),
-        _ => Err(crate::Error::Protocol(
-            "Cursor subagent request must include both parent headers".into(),
-        )),
     }
 }
 

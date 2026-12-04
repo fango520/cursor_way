@@ -1,0 +1,31 @@
+@use "../../styles/typography" as type;
+
+.details {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+}
+
+.details > div {
+  display: grid;
+  grid-template-columns: minmax(90px, 0.3fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+
+.details dt {
+  color: var(--vscode-descriptionForeground);
+  font-size: type.$font-size-xs;
+}
+
+.details dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: type.$font-size-xs;
+}
+
+.path {
+  color: var(--vscode-descriptionForeground);
+  font-family: var(--vscode-editor-font-family, monospace);
+}

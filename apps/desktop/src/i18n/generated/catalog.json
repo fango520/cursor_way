@@ -33,7 +33,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 856,
+          "line": 857,
           "column": 38
         }
       ]
@@ -69,7 +69,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1158,
+          "line": 1159,
           "column": 49
         }
       ]
@@ -152,7 +152,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1095,
+          "line": 1096,
           "column": 20
         }
       ]
@@ -347,7 +347,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1321,
+          "line": 1331,
           "column": 16
         }
       ]
@@ -422,7 +422,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1460,
+          "line": 1471,
           "column": 118
         }
       ]
@@ -671,7 +671,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 859,
+          "line": 860,
           "column": 39
         }
       ]
@@ -801,7 +801,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1211,
+          "line": 1214,
           "column": 21
         }
       ]
@@ -837,7 +837,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1407,
+          "line": 1418,
           "column": 15
         }
       ]
@@ -885,7 +885,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1125,
+          "line": 1126,
           "column": 17
         }
       ]
@@ -991,7 +991,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1149,
+          "line": 1150,
           "column": 62
         }
       ]
@@ -1027,7 +1027,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1445,
+          "line": 1456,
           "column": 49
         }
       ]
@@ -1056,7 +1056,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1107,
+          "line": 1108,
           "column": 36
         }
       ]
@@ -1068,7 +1068,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 857,
+          "line": 858,
           "column": 14
         }
       ]
@@ -1266,7 +1266,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 869,
+          "line": 870,
           "column": 7
         }
       ]
@@ -1278,7 +1278,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1013,
+          "line": 1014,
           "column": 37
         }
       ]
@@ -1327,12 +1327,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1024,
+          "line": 1025,
           "column": 20
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1080,
+          "line": 1081,
           "column": 23
         }
       ]
@@ -1382,13 +1382,13 @@
       "refs": [
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 40,
-          "column": 75
+          "line": 75,
+          "column": 117
         },
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 71,
-          "column": 50
+          "line": 108,
+          "column": 59
         }
       ]
     },
@@ -1475,7 +1475,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1306,
+          "line": 1316,
           "column": 16
         }
       ]
@@ -1511,7 +1511,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 965,
+          "line": 966,
           "column": 24
         }
       ]
@@ -1523,7 +1523,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 873,
+          "line": 874,
           "column": 7
         }
       ]
@@ -1538,7 +1538,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1122,
+          "line": 1123,
           "column": 35
         }
       ]
@@ -1550,7 +1550,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1400,
+          "line": 1411,
           "column": 14
         }
       ]
@@ -1574,7 +1574,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 984,
+          "line": 985,
           "column": 20
         }
       ]
@@ -1586,12 +1586,12 @@
       "refs": [
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 62,
+          "line": 99,
           "column": 65
         },
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 90,
+          "line": 129,
           "column": 87
         }
       ]
@@ -1622,6 +1622,18 @@
         }
       ]
     },
+    "296de0e31f8c22d9": {
+      "source": "正常",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/DiagnosticsPanel.tsx",
+          "line": 157,
+          "column": 28
+        }
+      ]
+    },
     "2a2773134a829016": {
       "source": "按历史 LLM 调用记录汇总，进行中的调用不计入。",
       "kind": "text",
@@ -1641,7 +1653,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1296,
+          "line": 1306,
           "column": 23
         },
         {
@@ -1687,12 +1699,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1308,
+          "line": 1318,
           "column": 22
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1500,
+          "line": 1511,
           "column": 22
         },
         {
@@ -2022,7 +2034,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 857,
+          "line": 858,
           "column": 75
         }
       ]
@@ -2051,7 +2063,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1396,
+          "line": 1407,
           "column": 56
         }
       ]
@@ -2201,7 +2213,7 @@
       "refs": [
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 92,
+          "line": 131,
           "column": 20
         }
       ]
@@ -2225,12 +2237,22 @@
       "refs": [
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 42,
+          "line": 66,
+          "column": 10
+        },
+        {
+          "file": "features/settings/DiagnosticsPanel.tsx",
+          "line": 67,
+          "column": 7
+        },
+        {
+          "file": "features/settings/DiagnosticsPanel.tsx",
+          "line": 77,
           "column": 85
         },
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 70,
+          "line": 107,
           "column": 119
         }
       ]
@@ -2338,7 +2360,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1110,
+          "line": 1111,
           "column": 40
         }
       ]
@@ -2379,7 +2401,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 944,
+          "line": 945,
           "column": 57
         }
       ]
@@ -2414,28 +2436,28 @@
       "placeholders": [],
       "refs": [
         {
+          "file": "features/home/CursorVersionDialog.tsx",
+          "line": 34,
+          "column": 19
+        },
+        {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1247,
+          "line": 1250,
           "column": 21
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1272,
+          "line": 1275,
           "column": 21
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1324,
+          "line": 1334,
           "column": 21
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1374,
-          "column": 21
-        },
-        {
-          "file": "features/home/LegacyHomePage.tsx",
-          "line": 1384,
+          "line": 1385,
           "column": 21
         },
         {
@@ -2445,7 +2467,12 @@
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1433,
+          "line": 1406,
+          "column": 21
+        },
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 1444,
           "column": 21
         },
         {
@@ -2484,7 +2511,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1169,
+          "line": 1172,
           "column": 20
         }
       ]
@@ -2522,7 +2549,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1122,
+          "line": 1123,
           "column": 125
         }
       ]
@@ -2546,7 +2573,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1315,
+          "line": 1325,
           "column": 15
         }
       ]
@@ -2565,6 +2592,18 @@
           "file": "features/home/charts/DailyTokenUsageChart.tsx",
           "line": 146,
           "column": 15
+        }
+      ]
+    },
+    "428fb8bfeecf7f91": {
+      "source": "异常",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/DiagnosticsPanel.tsx",
+          "line": 159,
+          "column": 26
         }
       ]
     },
@@ -2609,6 +2648,18 @@
         }
       ]
     },
+    "43bfde4fd7989119": {
+      "source": "Cursor 安装信息",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/CursorVersionDialog.tsx",
+          "line": 33,
+          "column": 14
+        }
+      ]
+    },
     "43cb41d62de2d179": {
       "source": "代理需要认证",
       "kind": "text",
@@ -2628,7 +2679,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1124,
+          "line": 1125,
           "column": 17
         }
       ]
@@ -2640,7 +2691,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1364,
+          "line": 1374,
           "column": 17
         }
       ]
@@ -2685,7 +2736,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 874,
+          "line": 875,
           "column": 7
         }
       ]
@@ -2773,12 +2824,12 @@
       "refs": [
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 61,
+          "line": 98,
           "column": 105
         },
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 87,
+          "line": 126,
           "column": 73
         }
       ]
@@ -2790,7 +2841,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1443,
+          "line": 1454,
           "column": 49
         },
         {
@@ -2895,7 +2946,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 922,
+          "line": 923,
           "column": 41
         }
       ]
@@ -2972,7 +3023,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1464,
+          "line": 1475,
           "column": 28
         }
       ]
@@ -3062,12 +3113,12 @@
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1219,
+          "line": 1222,
           "column": 129
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1251,
+          "line": 1254,
           "column": 129
         }
       ]
@@ -3148,23 +3199,6 @@
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 44,
           "column": 90
-        }
-      ]
-    },
-    "542ef273b24f3570": {
-      "source": "检测到 Cursor 当前正在运行。为了让新的代理配置生效，需要重启 Cursor。请先保存工作；确认后会请求 Cursor 正常关闭，再自动重新打开。不会强制结束进程。",
-      "kind": "text",
-      "placeholders": [],
-      "refs": [
-        {
-          "file": "features/home/LegacyHomePage.tsx",
-          "line": 1302,
-          "column": 13
-        },
-        {
-          "file": "features/models/CursorSettingsPage.tsx",
-          "line": 357,
-          "column": 11
         }
       ]
     },
@@ -3298,7 +3332,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1119,
+          "line": 1120,
           "column": 52
         }
       ]
@@ -3322,7 +3356,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1420,
+          "line": 1431,
           "column": 17
         }
       ]
@@ -3346,12 +3380,12 @@
       "refs": [
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 60,
+          "line": 97,
           "column": 31
         },
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 84,
+          "line": 123,
           "column": 50
         }
       ]
@@ -3464,7 +3498,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1295,
+          "line": 1305,
           "column": 22
         },
         {
@@ -3529,7 +3563,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 933,
+          "line": 934,
           "column": 27
         }
       ]
@@ -3725,7 +3759,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1193,
+          "line": 1196,
           "column": 56
         }
       ]
@@ -3776,7 +3810,7 @@
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 893,
+          "line": 894,
           "column": 22
         }
       ]
@@ -3802,12 +3836,12 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 658,
+          "line": 731,
           "column": 43
         },
         {
           "file": "shared/api.ts",
-          "line": 663,
+          "line": 736,
           "column": 43
         }
       ]
@@ -3994,17 +4028,17 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1030,
+          "line": 1031,
           "column": 27
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1031,
+          "line": 1032,
           "column": 22
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1270,
+          "line": 1273,
           "column": 16
         },
         {
@@ -4021,7 +4055,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 857,
+          "line": 858,
           "column": 56
         }
       ]
@@ -4033,7 +4067,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1052,
+          "line": 1053,
           "column": 22
         }
       ]
@@ -4045,12 +4079,12 @@
       "refs": [
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 60,
+          "line": 97,
           "column": 104
         },
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 86,
+          "line": 125,
           "column": 71
         }
       ]
@@ -4125,7 +4159,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 866,
+          "line": 867,
           "column": 7
         }
       ]
@@ -4171,7 +4205,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1309,
+          "line": 1319,
           "column": 41
         }
       ]
@@ -4188,6 +4222,23 @@
         }
       ]
     },
+    "6eac7950a04cb051": {
+      "source": "检测到 Cursor 当前正在运行。为了让新的代理配置生效，需要重启 Cursor。请先保存所有工作；确认后会先请求正常关闭，若 8 秒内无法关闭，将强制结束 Cursor 并重新打开；未保存的更改可能丢失。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 1312,
+          "column": 13
+        },
+        {
+          "file": "features/models/CursorSettingsPage.tsx",
+          "line": 357,
+          "column": 11
+        }
+      ]
+    },
     "6eb960b340fd2c1e": {
       "source": "Run Everything 已启用",
       "kind": "text",
@@ -4195,12 +4246,12 @@
       "refs": [
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 60,
+          "line": 97,
           "column": 78
         },
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 86,
+          "line": 125,
           "column": 45
         }
       ]
@@ -4212,7 +4263,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 888,
+          "line": 889,
           "column": 20
         }
       ]
@@ -4291,12 +4342,12 @@
       "refs": [
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 63,
+          "line": 100,
           "column": 53
         },
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 93,
+          "line": 132,
           "column": 18
         }
       ]
@@ -4308,7 +4359,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 648,
+          "line": 721,
           "column": 43
         }
       ]
@@ -4320,8 +4371,20 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1508,
+          "line": 1519,
           "column": 17
+        }
+      ]
+    },
+    "76a2e875d985af84": {
+      "source": "待验证",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/DiagnosticsPanel.tsx",
+          "line": 160,
+          "column": 25
         }
       ]
     },
@@ -4339,6 +4402,21 @@
           "file": "features/models/CursorModelTestResult.tsx",
           "line": 50,
           "column": 80
+        },
+        {
+          "file": "shared/api.ts",
+          "line": 620,
+          "column": 24
+        },
+        {
+          "file": "shared/api.ts",
+          "line": 628,
+          "column": 39
+        },
+        {
+          "file": "shared/api.ts",
+          "line": 659,
+          "column": 32
         }
       ]
     },
@@ -4373,7 +4451,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 644,
+          "line": 717,
           "column": 43
         }
       ]
@@ -4438,7 +4516,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1430,
+          "line": 1441,
           "column": 16
         }
       ]
@@ -4450,7 +4528,7 @@
       "refs": [
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 83,
+          "line": 122,
           "column": 24
         }
       ]
@@ -4486,12 +4564,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 859,
+          "line": 860,
           "column": 14
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1339,
+          "line": 1349,
           "column": 16
         }
       ]
@@ -4527,7 +4605,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1469,
+          "line": 1480,
           "column": 28
         }
       ]
@@ -4566,7 +4644,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 653,
+          "line": 726,
           "column": 43
         }
       ]
@@ -4578,7 +4656,12 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 574,
+          "line": 588,
+          "column": 21
+        },
+        {
+          "file": "shared/api.ts",
+          "line": 617,
           "column": 21
         }
       ]
@@ -4794,7 +4877,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1356,
+          "line": 1366,
           "column": 23
         }
       ]
@@ -4842,13 +4925,25 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1293,
+          "line": 1303,
           "column": 16
         },
         {
           "file": "features/models/CursorSettingsPage.tsx",
           "line": 347,
           "column": 14
+        }
+      ]
+    },
+    "8a0e4c528c7301ca": {
+      "source": "下载旧版 Cursor",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/CursorVersionDialog.tsx",
+          "line": 38,
+          "column": 12
         }
       ]
     },
@@ -4859,7 +4954,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1110,
+          "line": 1111,
           "column": 29
         }
       ]
@@ -4871,7 +4966,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1490,
+          "line": 1501,
           "column": 16
         },
         {
@@ -4910,12 +5005,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 855,
+          "line": 856,
           "column": 14
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1382,
+          "line": 1393,
           "column": 16
         }
       ]
@@ -5028,7 +5123,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1212,
+          "line": 1215,
           "column": 22
         }
       ]
@@ -5095,7 +5190,7 @@
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1166,
+          "line": 1168,
           "column": 20
         }
       ]
@@ -5112,6 +5207,18 @@
         }
       ]
     },
+    "929a73d2d6999bef": {
+      "source": "Cursor 版本",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 855,
+          "column": 14
+        }
+      ]
+    },
     "92c0c81b69577c8a": {
       "source": "模型已加载",
       "kind": "text",
@@ -5119,7 +5226,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1119,
+          "line": 1120,
           "column": 39
         }
       ]
@@ -5145,7 +5252,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1501,
+          "line": 1512,
           "column": 30
         }
       ]
@@ -5244,7 +5351,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1309,
+          "line": 1319,
           "column": 53
         }
       ]
@@ -5268,7 +5375,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1092,
+          "line": 1093,
           "column": 14
         }
       ]
@@ -5306,17 +5413,17 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 860,
+          "line": 861,
           "column": 14
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1207,
+          "line": 1210,
           "column": 16
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1244,
+          "line": 1247,
           "column": 16
         }
       ]
@@ -5391,7 +5498,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1009,
+          "line": 1010,
           "column": 16
         }
       ]
@@ -5530,12 +5637,12 @@
       "refs": [
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 61,
+          "line": 98,
           "column": 70
         },
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 87,
+          "line": 126,
           "column": 38
         }
       ]
@@ -5621,7 +5728,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 860,
+          "line": 861,
           "column": 43
         }
       ]
@@ -5645,17 +5752,17 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 871,
+          "line": 872,
           "column": 7
         },
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 42,
+          "line": 77,
           "column": 97
         },
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 70,
+          "line": 107,
           "column": 131
         }
       ]
@@ -5696,7 +5803,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1465,
+          "line": 1476,
           "column": 28
         }
       ]
@@ -5865,12 +5972,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1411,
+          "line": 1422,
           "column": 77
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1415,
+          "line": 1426,
           "column": 73
         }
       ]
@@ -5882,7 +5989,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1195,
+          "line": 1198,
           "column": 14
         }
       ]
@@ -5983,7 +6090,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1226,
+          "line": 1229,
           "column": 20
         }
       ]
@@ -6028,6 +6135,18 @@
           "file": "features/home/LegacyHomePage.tsx",
           "line": 748,
           "column": 28
+        }
+      ]
+    },
+    "a98030a9974c6e0b": {
+      "source": "版本号",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/CursorVersionDialog.tsx",
+          "line": 44,
+          "column": 16
         }
       ]
     },
@@ -6113,17 +6232,17 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 988,
+          "line": 989,
           "column": 27
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 989,
+          "line": 990,
           "column": 22
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1498,
+          "line": 1509,
           "column": 16
         }
       ]
@@ -6147,7 +6266,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1423,
+          "line": 1434,
           "column": 17
         }
       ]
@@ -6175,12 +6294,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1001,
+          "line": 1002,
           "column": 27
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1002,
+          "line": 1003,
           "column": 22
         }
       ]
@@ -6318,7 +6437,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1501,
+          "line": 1512,
           "column": 42
         }
       ]
@@ -6366,7 +6485,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1107,
+          "line": 1108,
           "column": 71
         }
       ]
@@ -6409,6 +6528,18 @@
           "file": "features/calls/CallTable.tsx",
           "line": 143,
           "column": 42
+        }
+      ]
+    },
+    "b58cb6d47047896b": {
+      "source": "未检测到安装路径",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/CursorVersionDialog.tsx",
+          "line": 49,
+          "column": 55
         }
       ]
     },
@@ -6481,7 +6612,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 903,
+          "line": 904,
           "column": 27
         }
       ]
@@ -6590,12 +6721,12 @@
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 922,
+          "line": 923,
           "column": 61
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1516,
+          "line": 1527,
           "column": 28
         }
       ]
@@ -6689,7 +6820,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1040,
+          "line": 1041,
           "column": 22
         }
       ]
@@ -6732,12 +6863,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 858,
+          "line": 859,
           "column": 14
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1392,
+          "line": 1403,
           "column": 16
         }
       ]
@@ -6778,7 +6909,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1059,
+          "line": 1060,
           "column": 22
         }
       ]
@@ -6869,6 +7000,18 @@
         }
       ]
     },
+    "c270415855564785": {
+      "source": "无法读取",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/CursorVersionDialog.tsx",
+          "line": 45,
+          "column": 27
+        }
+      ]
+    },
     "c28340343da6cad0": {
       "source": "登录系统后自动启动 Cursor Way。",
       "kind": "text",
@@ -6917,7 +7060,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1463,
+          "line": 1474,
           "column": 28
         }
       ]
@@ -7018,7 +7161,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1482,
+          "line": 1493,
           "column": 16
         },
         {
@@ -7081,7 +7224,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 864,
+          "line": 865,
           "column": 7
         }
       ]
@@ -7105,7 +7248,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1455,
+          "line": 1466,
           "column": 91
         }
       ]
@@ -7129,7 +7272,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 868,
+          "line": 869,
           "column": 7
         }
       ]
@@ -7175,12 +7318,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 934,
+          "line": 935,
           "column": 22
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 942,
+          "line": 943,
           "column": 62
         }
       ]
@@ -7204,7 +7347,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1039,
+          "line": 1040,
           "column": 27
         }
       ]
@@ -7228,7 +7371,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 892,
+          "line": 893,
           "column": 27
         }
       ]
@@ -7240,7 +7383,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1396,
+          "line": 1407,
           "column": 44
         }
       ]
@@ -7418,7 +7561,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1158,
+          "line": 1159,
           "column": 61
         }
       ]
@@ -7464,7 +7607,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1107,
+          "line": 1108,
           "column": 91
         }
       ]
@@ -7600,12 +7743,12 @@
       "refs": [
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 39,
+          "line": 74,
           "column": 20
         },
         {
           "file": "features/settings/DiagnosticsPanel.tsx",
-          "line": 70,
+          "line": 107,
           "column": 24
         }
       ]
@@ -7648,6 +7791,18 @@
           "file": "features/models/LegacyModelImport.tsx",
           "line": 69,
           "column": 56
+        }
+      ]
+    },
+    "dc730979055d9fef": {
+      "source": "版本未知",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/LegacyHomePage.tsx",
+          "line": 855,
+          "column": 76
         }
       ]
     },
@@ -7718,7 +7873,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 855,
+          "line": 856,
           "column": 38
         }
       ]
@@ -7829,7 +7984,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1511,
+          "line": 1522,
           "column": 21
         }
       ]
@@ -7865,7 +8020,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1005,
+          "line": 1006,
           "column": 81
         }
       ]
@@ -7877,7 +8032,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1106,
+          "line": 1107,
           "column": 20
         }
       ]
@@ -8049,7 +8204,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1468,
+          "line": 1479,
           "column": 28
         }
       ]
@@ -8102,12 +8257,12 @@
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1220,
+          "line": 1223,
           "column": 125
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1252,
+          "line": 1255,
           "column": 125
         }
       ]
@@ -8184,12 +8339,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 856,
+          "line": 857,
           "column": 14
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1372,
+          "line": 1382,
           "column": 16
         }
       ]
@@ -8201,7 +8356,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1013,
+          "line": 1014,
           "column": 48
         }
       ]
@@ -8223,7 +8378,7 @@
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1470,
+          "line": 1481,
           "column": 55
         }
       ]
@@ -8264,7 +8419,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1361,
+          "line": 1371,
           "column": 17
         }
       ]
@@ -8276,7 +8431,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1011,
+          "line": 1012,
           "column": 16
         }
       ]
@@ -8401,7 +8556,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1066,
+          "line": 1067,
           "column": 22
         }
       ]
@@ -8441,7 +8596,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1163,
+          "line": 1164,
           "column": 48
         }
       ]
@@ -8453,7 +8608,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1363,
+          "line": 1373,
           "column": 17
         }
       ]
@@ -8573,7 +8728,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 858,
+          "line": 859,
           "column": 41
         }
       ]
@@ -8587,6 +8742,18 @@
           "file": "features/home/LegacyHomePage.tsx",
           "line": 750,
           "column": 15
+        }
+      ]
+    },
+    "f42dc9ac67295bf9": {
+      "source": "安装路径",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/home/CursorVersionDialog.tsx",
+          "line": 48,
+          "column": 16
         }
       ]
     },
@@ -8825,7 +8992,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1438,
+          "line": 1449,
           "column": 20
         }
       ]
@@ -8975,7 +9142,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1149,
+          "line": 1150,
           "column": 50
         }
       ]
@@ -9076,7 +9243,7 @@
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1422,
+          "line": 1433,
           "column": 17
         }
       ]
@@ -9156,6 +9323,18 @@
           "file": "features/settings/SettingsPage.tsx",
           "line": 193,
           "column": 58
+        }
+      ]
+    },
+    "ffcf372a457f342a": {
+      "source": "需检查",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/DiagnosticsPanel.tsx",
+          "line": 158,
+          "column": 28
         }
       ]
     },

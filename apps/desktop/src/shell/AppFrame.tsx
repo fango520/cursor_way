@@ -19,7 +19,7 @@ export function AppFrame() {
   useEffect(() => {
     if (!nativeDesktop || platform === "macos") return;
     const appWindow = getCurrentWindow();
-    const [width, height] = compactHome ? [306, 659] : [1100, 720];
+    const [width, height] = compactHome ? [340, 635] : [1100, 720];
     void (async () => {
       if (compactHome && await appWindow.isMaximized()) await appWindow.unmaximize();
       await appWindow.setMaximizable(!compactHome);

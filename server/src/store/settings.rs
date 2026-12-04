@@ -101,7 +101,9 @@ fn default_true() -> bool {
 impl TabSettings {
     pub fn service_url(&self) -> Option<&str> {
         match self.mode {
-            TabMode::Public => (!PUBLIC_TAB_SERVICE_URL.is_empty()).then_some(PUBLIC_TAB_SERVICE_URL),
+            TabMode::Public => {
+                (!PUBLIC_TAB_SERVICE_URL.is_empty()).then_some(PUBLIC_TAB_SERVICE_URL)
+            }
             TabMode::Direct => None,
             TabMode::Custom => Some(&self.address),
         }

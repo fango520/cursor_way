@@ -1229,7 +1229,7 @@ dependencies = [
 
 [[package]]
 name = "cursor-way-desktop"
-version = "2.1.6"
+version = "3.0.1"
 dependencies = [
  "axum",
  "cursor-server",

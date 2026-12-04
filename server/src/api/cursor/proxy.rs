@@ -7,14 +7,17 @@ use axum::{
     http::{header, Request, Response},
 };
 
+use crate::local_app::{CursorCaptureDiagnostics, CursorCaptureStage};
 use crate::Result;
 
 const CURSOR_UPSTREAM: &str = "https://api2.cursor.sh";
 pub const UPSTREAM_URL_HEADER: &str = "x-server-upstream-url";
+pub const CAPTURE_REQUEST_ID_HEADER: &str = "x-server-capture-request-id";
 
 #[derive(Clone)]
 pub struct CursorProxy {
     clients: crate::network::NetworkClients,
+    capture: CursorCaptureDiagnostics,
     upstream: String,
 }
 
@@ -46,9 +49,13 @@ impl BufferedResponse {
 }
 
 impl CursorProxy {
-    pub fn cursor(clients: crate::network::NetworkClients) -> Self {
+    pub fn cursor(
+        clients: crate::network::NetworkClients,
+        capture: CursorCaptureDiagnostics,
+    ) -> Self {
         Self {
             clients,
+            capture,
             upstream: CURSOR_UPSTREAM.into(),
         }
     }
@@ -85,6 +92,8 @@ async fn forward_request(
         .path_and_query()
         .map_or("/", |value| value.as_str())
         .to_owned();
+    let safe_path = capture_path(&path);
+    let request_id = capture_request_id(&parts.headers);
     let url = match service_url {
         Some(service_url) => format!("{}{}", service_url.trim_end_matches('/'), path),
         None => upstream_url(&parts.headers, &proxy.upstream, &path)?,
@@ -92,10 +101,47 @@ async fn forward_request(
 
     let mut headers = parts.headers;
     headers.remove(UPSTREAM_URL_HEADER);
+    headers.remove(CAPTURE_REQUEST_ID_HEADER);
     headers.remove(header::HOST);
     remove_hop_by_hop_headers(&mut headers);
 
-    let client = proxy.client().await?;
+    let upstream_host = reqwest::Url::parse(&url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned));
+    let route = if service_url.is_some() {
+        "internal_service"
+    } else {
+        "cursor_upstream"
+    };
+    proxy.capture.record(
+        CursorCaptureStage::BackendForwardStarted,
+        request_id.as_deref(),
+        upstream_host.as_deref(),
+        Some(parts.method.as_str()),
+        Some(safe_path),
+        Some(route),
+        None,
+        None,
+        None,
+    );
+
+    let client = match proxy.client().await {
+        Ok(client) => client,
+        Err(error) => {
+            proxy.capture.record(
+                CursorCaptureStage::BackendError,
+                request_id.as_deref(),
+                upstream_host.as_deref(),
+                Some(parts.method.as_str()),
+                Some(safe_path),
+                Some(route),
+                None,
+                Some("client_configuration"),
+                Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+            );
+            return Err(error);
+        }
+    };
     let upstream = client
         .request(parts.method.clone(), url)
         .headers(headers)
@@ -106,6 +152,17 @@ async fn forward_request(
     let upstream = match upstream {
         Ok(response) => response,
         Err(error) => {
+            proxy.capture.record(
+                CursorCaptureStage::BackendError,
+                request_id.as_deref(),
+                upstream_host.as_deref(),
+                Some(parts.method.as_str()),
+                Some(safe_path),
+                Some(route),
+                None,
+                Some(reqwest_error_detail(&error)),
+                Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+            );
             tracing::error!(
                 method = %parts.method,
                 path,
@@ -118,6 +175,17 @@ async fn forward_request(
     };
 
     let status = upstream.status();
+    proxy.capture.record(
+        CursorCaptureStage::BackendResponse,
+        request_id.as_deref(),
+        upstream_host.as_deref(),
+        Some(parts.method.as_str()),
+        Some(safe_path),
+        Some(route),
+        Some(status.as_u16()),
+        None,
+        Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+    );
     let mut response_headers = upstream.headers().clone();
     remove_hop_by_hop_headers(&mut response_headers);
     let mut response = Response::new(Body::from_stream(upstream.bytes_stream()));
@@ -138,14 +206,22 @@ pub async fn forward_buffered(
     proxy: &CursorProxy,
     request: Request<Body>,
 ) -> Result<BufferedResponse> {
+    let started = Instant::now();
     let (parts, body) = request.into_parts();
     let path = parts
         .uri
         .path_and_query()
         .map_or("/", |value| value.as_str());
+    let safe_path = capture_path(path);
+    let request_id = capture_request_id(&parts.headers);
     let url = upstream_url(&parts.headers, &proxy.upstream, path)?;
+    let upstream_host = reqwest::Url::parse(&url)
+        .ok()
+        .and_then(|url| url.host_str().map(str::to_owned));
+    let route = "cursor_upstream";
     let mut headers = parts.headers;
     headers.remove(UPSTREAM_URL_HEADER);
+    headers.remove(CAPTURE_REQUEST_ID_HEADER);
     headers.remove(header::HOST);
     remove_hop_by_hop_headers(&mut headers);
     headers.insert(
@@ -156,21 +232,107 @@ pub async fn forward_buffered(
         header::ACCEPT_ENCODING,
         axum::http::HeaderValue::from_static("identity"),
     );
-    let body = to_bytes(body, usize::MAX)
-        .await
-        .map_err(|error| crate::Error::Protocol(format!("cannot read request body: {error}")))?;
-    let upstream = proxy
-        .client()
-        .await?
-        .request(parts.method, url)
+    let body = match to_bytes(body, usize::MAX).await {
+        Ok(body) => body,
+        Err(error) => {
+            proxy.capture.record(
+                CursorCaptureStage::BackendError,
+                request_id.as_deref(),
+                upstream_host.as_deref(),
+                Some(parts.method.as_str()),
+                Some(safe_path),
+                Some(route),
+                None,
+                Some("request_body_read"),
+                Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+            );
+            return Err(crate::Error::Protocol(format!(
+                "cannot read request body: {error}"
+            )));
+        }
+    };
+    proxy.capture.record(
+        CursorCaptureStage::BackendForwardStarted,
+        request_id.as_deref(),
+        upstream_host.as_deref(),
+        Some(parts.method.as_str()),
+        Some(safe_path),
+        Some(route),
+        None,
+        None,
+        None,
+    );
+    let client = match proxy.client().await {
+        Ok(client) => client,
+        Err(error) => {
+            proxy.capture.record(
+                CursorCaptureStage::BackendError,
+                request_id.as_deref(),
+                upstream_host.as_deref(),
+                Some(parts.method.as_str()),
+                Some(safe_path),
+                Some(route),
+                None,
+                Some("client_configuration"),
+                Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+            );
+            return Err(error);
+        }
+    };
+    let upstream = client
+        .request(parts.method.clone(), url)
         .headers(headers)
         .body(body)
         .send()
-        .await?;
+        .await;
+    let upstream = match upstream {
+        Ok(upstream) => upstream,
+        Err(error) => {
+            proxy.capture.record(
+                CursorCaptureStage::BackendError,
+                request_id.as_deref(),
+                upstream_host.as_deref(),
+                Some(parts.method.as_str()),
+                Some(safe_path),
+                Some(route),
+                None,
+                Some(reqwest_error_detail(&error)),
+                Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+            );
+            return Err(error.into());
+        }
+    };
     let status = upstream.status();
     let mut headers = upstream.headers().clone();
     remove_hop_by_hop_headers(&mut headers);
-    let body = upstream.bytes().await?;
+    let body = match upstream.bytes().await {
+        Ok(body) => body,
+        Err(error) => {
+            proxy.capture.record(
+                CursorCaptureStage::BackendError,
+                request_id.as_deref(),
+                upstream_host.as_deref(),
+                Some(parts.method.as_str()),
+                Some(safe_path),
+                Some(route),
+                Some(status.as_u16()),
+                Some("response_body_read"),
+                Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+            );
+            return Err(error.into());
+        }
+    };
+    proxy.capture.record(
+        CursorCaptureStage::BackendResponse,
+        request_id.as_deref(),
+        upstream_host.as_deref(),
+        Some(parts.method.as_str()),
+        Some(safe_path),
+        Some(route),
+        Some(status.as_u16()),
+        None,
+        Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+    );
     Ok(BufferedResponse {
         status,
         headers,
@@ -194,6 +356,31 @@ fn upstream_url(headers: &axum::http::HeaderMap, fallback: &str, path: &str) -> 
         ));
     }
     Ok(url.into())
+}
+
+fn capture_path(path_and_query: &str) -> &str {
+    path_and_query.split('?').next().unwrap_or("/")
+}
+
+fn capture_request_id(headers: &axum::http::HeaderMap) -> Option<String> {
+    headers
+        .get(CAPTURE_REQUEST_ID_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned)
+}
+
+fn reqwest_error_detail(error: &reqwest::Error) -> &'static str {
+    if error.is_timeout() {
+        "timeout"
+    } else if error.is_connect() {
+        "connect"
+    } else if error.is_body() {
+        "request_body_read"
+    } else if error.is_request() {
+        "request"
+    } else {
+        "other"
+    }
 }
 
 fn remove_hop_by_hop_headers(headers: &mut axum::http::HeaderMap) {
@@ -224,4 +411,17 @@ fn remove_hop_by_hop_headers(headers: &mut axum::http::HeaderMap) {
         headers.remove(name);
     }
     headers.remove("keep-alive");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::capture_path;
+
+    #[test]
+    fn capture_path_omits_query_parameters() {
+        assert_eq!(
+            capture_path("/agent.v1.AgentService/RunSSE?token=private"),
+            "/agent.v1.AgentService/RunSSE"
+        );
+    }
 }

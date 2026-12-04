@@ -25,6 +25,107 @@ pub use router::{build as build_provider, ProviderRouter};
 
 pub type ProviderStream = Pin<Box<dyn Stream<Item = Result<ModelEvent>> + Send>>;
 
+pub(crate) const REQUEST_TOO_LARGE_MARKER: &str = "[upstream-request-too-large]";
+pub(crate) const REQUEST_TOO_LARGE_MESSAGE: &str = "This request exceeds the upstream model's size limit. Reduce the number or resolution of images, or switch to a model that supports larger requests.";
+pub(crate) const UPSTREAM_RELAY_FAILURE_MARKER: &str = "[upstream-relay-failure]";
+pub(crate) const TOOL_REFUSAL_MARKER: &str = "[upstream-tool-refusal]";
+pub(crate) const TOOL_REFUSAL_MESSAGE: &str =
+    "The upstream model refused this tool turn. No tools were executed.";
+pub(crate) const UPSTREAM_RELAY_FAILURE_MESSAGE: &str = "The model relay rejected this request. Check the relay's upstream details or request log for the actual cause. If it says the request exceeds the supported size, reduce the number or resolution of images, or switch to a model with a larger request limit.";
+
+pub(crate) fn request_too_large_error(label: &str) -> crate::Error {
+    crate::Error::Provider(format!(
+        "{label} 413 {REQUEST_TOO_LARGE_MARKER} {REQUEST_TOO_LARGE_MESSAGE}"
+    ))
+}
+
+pub(crate) fn upstream_relay_failure_error(label: &str) -> crate::Error {
+    crate::Error::Provider(format!(
+        "{label} {UPSTREAM_RELAY_FAILURE_MARKER} {UPSTREAM_RELAY_FAILURE_MESSAGE}"
+    ))
+}
+
+pub(crate) fn is_request_too_large_error(error: &crate::Error) -> bool {
+    matches!(error, crate::Error::Provider(message) if message.contains(REQUEST_TOO_LARGE_MARKER))
+}
+
+pub(crate) fn is_tool_refusal(error: &crate::Error) -> bool {
+    matches!(error, crate::Error::Provider(message) if message.contains(TOOL_REFUSAL_MARKER))
+}
+
+pub(crate) fn is_terminal_provider_error(error: &crate::Error) -> bool {
+    matches!(error, crate::Error::Provider(message) if is_terminal_provider_error_message(message))
+}
+
+pub(crate) fn is_terminal_provider_error_message(message: &str) -> bool {
+    message.contains(REQUEST_TOO_LARGE_MARKER)
+        || message.contains(UPSTREAM_RELAY_FAILURE_MARKER)
+        || message.contains(TOOL_REFUSAL_MARKER)
+        || is_html_error_page(message)
+}
+
+pub(crate) fn is_html_error_page(message: &str) -> bool {
+    let lowered = message.to_ascii_lowercase();
+    lowered.contains("<!doctype html")
+        || (lowered.contains("<html") && lowered.contains("</html"))
+        || lowered.contains("cf-error-details")
+        || lowered.contains("cf-error-footer")
+        || lowered.contains("cloudflare ray id")
+        || lowered.contains("web server reported a bad gateway error")
+}
+
+fn is_embedded_http_413(message: &str) -> bool {
+    let lowered = message.to_ascii_lowercase();
+    lowered.contains("http 413")
+        || lowered.contains("413 payload too large")
+        || lowered.contains("413 request entity too large")
+        || lowered.contains("status 413")
+}
+
+fn is_request_size_limit_message(message: &str) -> bool {
+    let lowered = message.to_ascii_lowercase();
+    let says_too_large = lowered.contains("too large")
+        || lowered.contains("exceeds the supported size")
+        || lowered.contains("exceeds the size limit")
+        || lowered.contains("exceeds maximum size")
+        || lowered.contains("exceeds max size")
+        || lowered.contains("larger than the maximum");
+    let names_request_size = lowered.contains("request")
+        || lowered.contains("payload")
+        || lowered.contains("body")
+        || lowered.contains("content length");
+
+    says_too_large && names_request_size
+}
+
+fn error_payload_indicates_http_413(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::String(message) => is_embedded_http_413(message),
+        serde_json::Value::Array(values) => values.iter().any(error_payload_indicates_http_413),
+        serde_json::Value::Object(fields) => {
+            ["status", "status_code", "http_status"].iter().any(|name| {
+                fields.get(*name).is_some_and(|status| {
+                    status.as_u64() == Some(413) || status.as_str() == Some("413")
+                })
+            }) || fields.values().any(error_payload_indicates_http_413)
+        }
+        _ => false,
+    }
+}
+
+fn error_payload_indicates_request_size_limit(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::String(message) => is_request_size_limit_message(message),
+        serde_json::Value::Array(values) => values
+            .iter()
+            .any(error_payload_indicates_request_size_limit),
+        serde_json::Value::Object(fields) => fields
+            .values()
+            .any(error_payload_indicates_request_size_limit),
+        _ => false,
+    }
+}
+
 pub trait Provider: Send + Sync {
     fn stream(
         &self,
@@ -76,6 +177,23 @@ fn provider_event_error(label: &str, value: &serde_json::Value) -> Option<crate:
         })
         .unwrap_or("provider returned an error event without a message");
 
+    if error_payload_indicates_http_413(value)
+        || error_payload_indicates_request_size_limit(value)
+        || is_embedded_http_413(message)
+        || is_request_size_limit_message(message)
+    {
+        return Some(request_too_large_error(label));
+    }
+
+    let error_type = direct_error
+        .and_then(|error| error.get("type"))
+        .and_then(serde_json::Value::as_str);
+    if error_type == Some("upstream_error")
+        || message.eq_ignore_ascii_case("upstream request failed")
+    {
+        return Some(upstream_relay_failure_error(label));
+    }
+
     Some(crate::Error::Provider(format!("{label} error: {message}")))
 }
 
@@ -120,15 +238,22 @@ fn apply_body_allowlist(
     Ok(())
 }
 
-fn apply_openai_prompt_cache_key(body: &mut serde_json::Value, model_id: &str) -> Result<()> {
+fn apply_openai_prompt_cache_key(
+    body: &mut serde_json::Value,
+    model_id: &str,
+    cache_key: Option<String>,
+) -> Result<()> {
     if !model_id.to_ascii_lowercase().contains("gpt") {
         return Ok(());
     }
+    let Some(cache_key) = cache_key else {
+        return Ok(());
+    };
     body.as_object_mut()
         .ok_or_else(|| crate::Error::Provider("provider request body must be an object".into()))?
         .insert(
             "prompt_cache_key".into(),
-            serde_json::Value::String("cursor-way".into()),
+            serde_json::Value::String(cache_key),
         );
     Ok(())
 }
@@ -194,6 +319,26 @@ mod tests {
             &serde_json::json!({"type": "response.completed", "error": null})
         )
         .is_none());
+    }
+
+    #[test]
+    fn embedded_413_in_provider_event_is_normalized_for_cursor() {
+        let error = provider_event_error(
+            "Anthropic",
+            &serde_json::json!({
+                "type": "error",
+                "error": {
+                    "type": "invalid_request_error",
+                    "message": "HTTP 413: request payload too large; it contains 6 images"
+                }
+            }),
+        )
+        .unwrap();
+
+        assert!(is_request_too_large_error(&error));
+        assert!(error
+            .to_string()
+            .contains("Reduce the number or resolution of images"));
     }
 
     fn assert_provider_error(label: &str, value: serde_json::Value, expected: &str) {

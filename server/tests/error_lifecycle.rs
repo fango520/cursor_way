@@ -262,7 +262,7 @@ async fn provider_failure_keeps_the_initial_checkpoint_then_returns_structured_e
     );
     assert_eq!(decoded.is_expected, Some(true));
     let custom = decoded.details.unwrap();
-    assert_eq!(custom.title, "Provider Error");
+    assert_eq!(custom.title, "模型输出未完成");
     assert_eq!(custom.is_retryable, Some(true));
     assert_eq!(custom.should_show_immediate_error, Some(false));
     assert_eq!(
@@ -286,6 +286,76 @@ async fn provider_failure_keeps_the_initial_checkpoint_then_returns_structured_e
             MessageContent::Assistant { text, .. } if text.contains("Cursor server error")
         )
     }));
+}
+
+#[tokio::test]
+async fn oversized_provider_request_is_terminal_and_returns_actionable_error_once() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let provider = fake_provider::FakeProvider::default();
+    provider.push_error(Error::Provider(
+        "Anthropic 413 [upstream-request-too-large] This request exceeds the upstream model's size limit. Reduce the number or resolution of images, or switch to a model that supports larger requests."
+            .into(),
+    ));
+    let assets = PromptAssets::load(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("prompt/cursor")
+            .as_path(),
+    )
+    .unwrap();
+    let registry = TransportRegistry::new(
+        store,
+        Arc::new(provider.clone()),
+        PromptCompiler::new(assets),
+    );
+    let handle = registry.get_or_create("oversized-request").await.unwrap();
+    let mut output = handle.subscribe();
+    handle
+        .command(TransportCommand::Append {
+            seqno: 0,
+            message: Box::new(client_run()),
+        })
+        .await
+        .unwrap();
+
+    let mut seqno = 1;
+    let terminal_json = loop {
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), output.recv())
+            .await
+            .unwrap()
+            .expect("RunSSE closed before Error EndStream");
+        let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
+        if flags & connect::END_STREAM_FLAG != 0 {
+            break serde_json::from_slice::<serde_json::Value>(&payload).unwrap();
+        }
+        let server = pb::AgentServerMessage::decode(payload).unwrap();
+        if let Some(pb::agent_server_message::Message::KvServerMessage(kv)) = server.message {
+            handle
+                .command(TransportCommand::Append {
+                    seqno,
+                    message: Box::new(kv_ack(kv.id)),
+                })
+                .await
+                .unwrap();
+            seqno += 1;
+        }
+    };
+
+    assert_eq!(terminal_json["error"]["code"], "invalid_argument");
+    assert!(terminal_json["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("减少截图数量"));
+    let encoded = terminal_json["error"]["details"][0]["value"]
+        .as_str()
+        .unwrap();
+    let decoded = STANDARD_NO_PAD.decode(encoded).unwrap();
+    let details = ai::ErrorDetails::decode(decoded.as_slice()).unwrap();
+    let custom = details.details.unwrap();
+    assert_eq!(custom.title, "请求内容过大");
+    assert_eq!(custom.is_retryable, Some(false));
+    assert_eq!(custom.should_show_immediate_error, Some(true));
+    assert_eq!(provider.requests().len(), 1, "413 must not retry upstream");
+    assert_eq!(output.recv().await, None);
 }
 
 #[tokio::test]
@@ -601,8 +671,8 @@ async fn parent_request_does_not_need_to_resolve_to_an_active_run() {
     assert_run_starts_without_parent_dependency(
         "finished-parent-request",
         Some(TransportParent {
-            request_id: "already-finished-parent".into(),
-            tool_call_id: "original-tool-call".into(),
+            request_id: None,
+            tool_call_id: Some("original-tool-call".into()),
         }),
         None,
     )
@@ -651,7 +721,12 @@ async fn assert_run_starts_without_parent_dependency(
         handle.set_parent(parent).unwrap();
     }
     let mut output = handle.subscribe();
-    let mut message = protocol_client_run("continue", "independent-user");
+    let message_id = if subagent_type_name.is_some() {
+        ""
+    } else {
+        "independent-user"
+    };
+    let mut message = protocol_client_run("continue", message_id);
     let Some(pb::agent_client_message::Message::RunRequest(request)) = message.message.as_mut()
     else {
         unreachable!()

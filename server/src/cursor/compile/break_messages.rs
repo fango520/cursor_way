@@ -390,3 +390,41 @@ impl Time {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request_context(content: &str, event_id: &str) -> CanonicalMessage {
+        CanonicalMessage::text(
+            format!("request-context:{event_id}"),
+            Role::User,
+            Origin::Prompt,
+            content,
+        )
+    }
+
+    #[test]
+    fn new_agent_projects_project_context_once_and_later_changes_append() {
+        let project_context = request_context("<mcp_meta_tools>catalog</mcp_meta_tools>", "a");
+
+        assert!(should_project_request_context(&[], &project_context));
+
+        let history = vec![
+            project_context.clone(),
+            CanonicalMessage::text("runtime:turn-1", Role::User, Origin::Runtime, "first turn"),
+        ];
+        assert!(!should_project_request_context(&history, &project_context));
+
+        let changed_context = request_context("<mcp_meta_tools>updated</mcp_meta_tools>", "b");
+        assert!(should_project_request_context(&history, &changed_context));
+
+        let reverted_context = request_context("<mcp_meta_tools>catalog</mcp_meta_tools>", "c");
+        let mut changed_history = history;
+        changed_history.push(changed_context);
+        assert!(should_project_request_context(
+            &changed_history,
+            &reverted_context
+        ));
+    }
+}

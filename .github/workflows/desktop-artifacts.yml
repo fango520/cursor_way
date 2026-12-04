@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/desktop-artifacts.yml"
       - "apps/desktop/**"
+      - "server/**"
       - "Cargo.lock"
 
 permissions:
@@ -73,10 +74,12 @@ jobs:
           - platform: macOS-Intel-app
             os: macos-15-intel
             target: x86_64-apple-darwin
+            mac_arch: x86_64
             build_args: "--target x86_64-apple-darwin --bundles app"
           - platform: macOS-AppleSilicon-app
             os: macos-15
             target: aarch64-apple-darwin
+            mac_arch: arm64
             build_args: "--target aarch64-apple-darwin --bundles app"
 
     runs-on: ${{ matrix.os }}
@@ -141,6 +144,16 @@ jobs:
           name="Cursor-Way-${VERSION}-Linux-x86_64.AppImage"
           cp "${appimage}" "artifact/${name}"
           chmod 755 "artifact/${name}"
+          (
+            cd "$(mktemp -d)"
+            "${GITHUB_WORKSPACE}/artifact/${name}" --appimage-extract > /dev/null
+            binary=squashfs-root/usr/bin/cursor-way-desktop
+            file "${binary}"
+            readelf -h "${binary}" | grep -F 'Advanced Micro Devices X86-64'
+            readelf --version-info "${binary}" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu
+            LD_LIBRARY_PATH="$PWD/squashfs-root/usr/lib" ldd "${binary}" | tee linkage.txt
+            if grep -Fq 'not found' linkage.txt; then exit 1; fi
+          )
           (cd artifact && sha256sum "${name}" > SHA256SUMS)
 
       - name: Build Flatpak bundle
@@ -192,13 +205,24 @@ jobs:
         env:
           TARGET: ${{ matrix.target }}
           PLATFORM: ${{ matrix.platform }}
+          MAC_ARCH: ${{ matrix.mac_arch }}
         run: |
           app_bundle=$(find "target/${TARGET}/release/bundle/macos" -maxdepth 1 -type d -name '*.app' -print -quit)
           test -n "${app_bundle}"
+          plist="${app_bundle}/Contents/Info.plist"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${plist}")
+          binary="${app_bundle}/Contents/MacOS/${executable}"
+          arch=$(lipo -archs "${binary}")
+          echo "Mach-O architecture: ${arch}"
+          test "${arch}" = "${MAC_ARCH}"
+          /usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "${plist}" || true
+          xcrun vtool -show-build "${binary}"
+          otool -L "${binary}"
+          codesign --display --verbose=2 "${app_bundle}" || true
           mkdir -p artifact
           name="Cursor-Way-${VERSION}-${PLATFORM}.app.zip"
           ditto -c -k --sequesterRsrc --keepParent "${app_bundle}" "artifact/${name}"
-          shasum -a 256 "artifact/${name}" > artifact/SHA256SUMS
+          (cd artifact && shasum -a 256 "${name}" > SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
         with:

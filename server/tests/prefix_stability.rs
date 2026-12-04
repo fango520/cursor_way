@@ -178,6 +178,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
         &[
             "AskQuestion",
             "CallMcpTool",
+            "GetMcpTools",
             "Delete",
             "FetchMcpResource",
             "Glob",
@@ -194,7 +195,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "SembleSearch",
             "SembleFindRelated",
         ],
-        "98bb57a9ade7f1a572c5c5fe77a905a129d28ecfd42b8d318250f6486b09e1ec",
+        "83054e7947d48bb430a8cf46349042dfe5f616636dc26d3c03640136eea46ceb",
     );
     assert_mode(
         &assets,
@@ -213,10 +214,11 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "Task",
             "FetchMcpResource",
             "CallMcpTool",
+            "GetMcpTools",
             "SembleSearch",
             "SembleFindRelated",
         ],
-        "9a7e0f9e0bd8ef0af01032fa311686f72c42ec260e3057f6fae5e68f5ed36fb8",
+        "2c0e5fded15e3b4c82ac460764bc55284e414199b62c72d84a65a9edbfb8ad71",
     );
     assert_mode(
         &assets,
@@ -224,6 +226,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
         &[
             "AskQuestion",
             "CallMcpTool",
+            "GetMcpTools",
             "Delete",
             "FetchMcpResource",
             "Glob",
@@ -240,7 +243,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "SembleSearch",
             "SembleFindRelated",
         ],
-        "98bb57a9ade7f1a572c5c5fe77a905a129d28ecfd42b8d318250f6486b09e1ec",
+        "83054e7947d48bb430a8cf46349042dfe5f616636dc26d3c03640136eea46ceb",
     );
     assert_mode(
         &assets,
@@ -248,6 +251,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
         &[
             "AskQuestion",
             "CallMcpTool",
+            "GetMcpTools",
             "Delete",
             "FetchMcpResource",
             "Glob",
@@ -266,7 +270,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "SembleSearch",
             "SembleFindRelated",
         ],
-        "976b309dd91e314d4916439ebb9da8995751d011532e39934a1da7593dc78ccb",
+        "69209aae70e987280f208d55c820f90743cbd23beecce5ea17ec623c9141c792",
     );
     assert_mode(
         &assets,
@@ -293,7 +297,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
             "SembleSearch",
             "SembleFindRelated",
         ],
-        "6de1ee86a131ca093c7143f54fffcba2fc14b32ff45fd6f5e0df1347058ad744",
+        "5161ef2b329a27b78ef79d17b4e89e27e06c5999a60cb09ee7f2af6e51286218",
     );
     assert_mode(
         &assets,
@@ -303,7 +307,7 @@ fn every_prompt_mode_loads_the_captured_tool_set() {
     );
     assert_eq!(
         schema_digest(&assets.mode(Mode::Agent).tools),
-        "282a1dff7957090d0a75eac4a46474ac7cffa1b0937bdf97354544e729bb15c2"
+        "dc63170df06d8fa791040dd21795e016e2a23462bb83904b552ea445259c8765"
     );
     let task = assets
         .mode(Mode::Agent)
@@ -364,7 +368,7 @@ fn every_captured_mode_owns_and_renders_its_runtime_template() {
         ("SELECTED_CONTEXT", String::new()),
         ("ACTION_CONTEXT", String::new()),
         ("TIMESTAMP", "Sunday, Aug 16, 2026, 11:31 PM (UTC+8)".into()),
-        ("USER_QUERY", "question".into()),
+        ("USER_QUERY", "USER_QUERY_SENTINEL".into()),
         ("DEBUG_SERVER_ENDPOINT", "http://debug".into()),
         ("DEBUG_LOG_PATH", "/tmp/debug.log".into()),
         ("DEBUG_SESSION_ID", "session".into()),
@@ -378,8 +382,8 @@ fn every_captured_mode_owns_and_renders_its_runtime_template() {
     ] {
         let rendered = compiler.runtime_message(mode, &values).unwrap();
         assert!(rendered.contains(marker), "missing {mode:?} marker");
-        assert!(rendered.contains("<user_query>\nquestion\n</user_query>"));
-        assert_eq!(rendered.matches("<user_query>").count(), 1);
+        assert!(rendered.contains("USER_QUERY_SENTINEL"));
+        assert_eq!(rendered.matches("USER_QUERY_SENTINEL").count(), 1);
     }
 }
 

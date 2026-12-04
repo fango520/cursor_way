@@ -3,6 +3,8 @@ runtime: org.gnome.Platform
 runtime-version: '50'
 sdk: org.gnome.Sdk
 command: run-cursor-way
+# The private bundle is installed from a file and does not publish an AppStream catalog.
+appstream-compose: false
 finish-args:
   - --socket=wayland
   - --socket=fallback-x11

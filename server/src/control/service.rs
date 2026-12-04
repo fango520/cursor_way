@@ -429,6 +429,7 @@ impl ControlService {
             call_id: call_id.clone(),
             run_id: call_id.clone(),
             conversation_id: call_id.clone(),
+            use_conversation_cache_key: false,
             provider_call_index: 0,
             request: ModelRequest {
                 prompt: PromptSpec {

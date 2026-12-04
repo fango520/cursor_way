@@ -11,34 +11,34 @@ import { Icon } from "../../shared/ui/Icon";
 import { Modal } from "../../shared/ui/Modal";
 import { useMessage } from "../../shared/ui/message";
 import {
-  accountOutlineIcon,
   activityIcon,
-  bellOutlineIcon,
+  bellIcon,
   boxesIcon,
   bookOpenIcon,
-  checkIcon,
   chevronRightIcon,
-  cogOutlineIcon,
-  contentCopyIcon,
-  historyMdiIcon,
-  informationOutlineIcon,
-  keyOutlineIcon,
-  layersTripleOutlineIcon,
-  lightningBoltOutlineIcon,
-  lockOutlineIcon,
-  mdiShieldCheckIcon,
-  powerMdiIcon,
+  circleCheckIcon,
+  circleInfoIcon,
+  clockIcon,
+  copyIcon,
+  gaugeIcon,
+  headsetIcon,
+  keyRoundIcon,
+  lockIcon,
+  powerIcon,
   providerIcon,
   refreshCwIcon,
-  shieldKeyOutlineIcon,
+  shieldCheckIcon,
+  slidersHorizontalIcon,
   triangleAlertIcon,
   unlinkIcon,
+  zapIcon,
 } from "../../shared/ui/icons";
 import styles from "./LegacyHomePage.module.scss";
 import { DiagnosticsPanel } from "../settings/DiagnosticsPanel";
 import { CursorModelTestPanel } from "../models/CursorModelTestPanel";
+import { CursorVersionDialog } from "./CursorVersionDialog";
 
-type DialogKind = "announcement" | "system-announcement" | "after-sales" | "legal" | "settings" | "usage" | "network" | "model-test" | "hosts" | "ca" | null;
+type DialogKind = "announcement" | "system-announcement" | "after-sales" | "legal" | "settings" | "cursor-version" | "usage" | "network" | "model-test" | "hosts" | "ca" | null;
 type LegalKey = "agreement" | "privacy";
 
 type UsageRecordView = {
@@ -389,7 +389,7 @@ export function LegacyHomePage() {
   const [usageLoading, setUsageLoading] = useState(false);
   const [usageError, setUsageError] = useState("");
   const [usageSummary, setUsageSummary] = useState<LicenseUsageSummary | null>(null);
-  const [version, setVersion] = useState("2.1.1");
+  const [version, setVersion] = useState("2.2.0");
   const [agreementAccepted, setAgreementAccepted] = useState(hasAcceptedLegalAgreement);
   const [agreementChecked, setAgreementChecked] = useState(false);
   const [pluginResetting, setPluginResetting] = useState(false);
@@ -852,11 +852,12 @@ export function LegacyHomePage() {
     : "";
 
   const settingsItems = [
+    { title: t("Cursor 版本"), description: cursorHarness?.cursor_version ?? t("版本未知"), icon: circleInfoIcon, action: () => setDialog("cursor-version") },
     { title: t("模型测试"), description: t("选择模型并发送测试"), icon: boxesIcon, action: () => setDialog("model-test") },
     { title: t("网络检测"), description: t("DNS、代理与服务器连通性"), icon: activityIcon, action: () => setDialog("network") },
     { title: t("插件重置"), description: pluginResetting ? t("正在重新加载默认运行时") : t("清空插件配置并恢复首次安装状态"), icon: refreshCwIcon, action: () => setResetConfirmOpen(true), disabled: pluginResetting },
     { title: t("强制 HOST"), description: t("DNS 异常时强制连接服务器"), icon: providerIcon, action: () => void openHostsDialog() },
-    { title: t("CA 证书"), description: t("检测并安装本地代理所需的系统证书"), icon: shieldKeyOutlineIcon, action: () => void openCaDialog() },
+    { title: t("CA 证书"), description: t("检测并安装本地代理所需的系统证书"), icon: keyRoundIcon, action: () => void openCaDialog() },
     { title: t("用户协议和隐私政策"), description: t("查看使用条款与隐私说明"), icon: bookOpenIcon, action: () => { setLegalKey("agreement"); setDialog("legal"); } },
   ];
   const caState = cursorHarness?.ca ?? "missing";
@@ -883,7 +884,7 @@ export function LegacyHomePage() {
         <header className={styles.sectionHeader}>
           <div className={styles.sectionTitle}>
             <span className={styles.shieldKeyIcon}>
-              <Icon icon={shieldKeyOutlineIcon} size="1.15em" />
+              <Icon icon={shieldCheckIcon} size="1.15em" />
             </span>
             <span>{t("软件授权")}</span>
             <button
@@ -893,7 +894,7 @@ export function LegacyHomePage() {
               title={t("今日公告")}
               onClick={() => setDialog("announcement")}
             >
-              <Icon icon={bellOutlineIcon} size="1.1em" />
+              <Icon icon={bellIcon} size="1.1em" />
             </button>
           </div>
           {systemAnnouncement && (
@@ -935,7 +936,7 @@ export function LegacyHomePage() {
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => setHistoryOpen((open) => !open)}
             >
-              <Icon icon={historyMdiIcon} size="1.15em" />
+              <Icon icon={clockIcon} size="1.1em" />
             </button>
             {historyOpen && (
               <div className={styles.historyMenu}>
@@ -952,7 +953,7 @@ export function LegacyHomePage() {
                         onMouseDown={(event) => event.preventDefault()}
                         onClick={() => { setCode(item); setHistoryOpen(false); }}
                       >
-                        <Icon icon={keyOutlineIcon} size="1em" />
+                        <Icon icon={keyRoundIcon} size="1em" />
                         <span>{maskCode(item)}</span>
                       </button>
                     ))}
@@ -1003,7 +1004,7 @@ export function LegacyHomePage() {
               onClick={() => void copyCode()}
             >
               <span className={styles.codeText}>{license.license_code_masked || t("未绑定")}</span>
-              <Icon icon={contentCopyIcon} size="1.05em" className={styles.copyIcon} />
+              <Icon icon={copyIcon} size="1.05em" className={styles.copyIcon} />
             </button>
           </dd>
           <dt>{t("到期时间")}</dt>
@@ -1019,7 +1020,7 @@ export function LegacyHomePage() {
         <header className={styles.sectionHeader}>
           <div className={styles.sectionTitle}>
             <span className={styles.userIcon}>
-              <Icon icon={accountOutlineIcon} size="1.15em" />
+              <Icon icon={gaugeIcon} size="1.15em" />
             </span>
             <span>{t("当前用量")}</span>
           </div>
@@ -1031,7 +1032,7 @@ export function LegacyHomePage() {
               title={t("系统设置")}
               onClick={() => setDialog("settings")}
             >
-              <Icon icon={cogOutlineIcon} size="1.15em" />
+              <Icon icon={slidersHorizontalIcon} size="1.1em" />
             </button>
             <button
               type="button"
@@ -1050,21 +1051,21 @@ export function LegacyHomePage() {
           <div className={styles.metricItem}>
             <span className={styles.metricLabel}>
               <span>{t("缓存命中")}</span>
-              <Icon icon={informationOutlineIcon} size="1.05em" />
+              <Icon icon={circleInfoIcon} size="1.05em" />
             </span>
             <strong className={styles.metricValue}>{!authorized ? "0%" : cacheRate === null ? "--" : `${cacheRate.toFixed(1)}%`}</strong>
           </div>
           <div className={styles.metricItem}>
             <span className={styles.metricLabel}>
               <span>{t("对话轮次")}</span>
-              <Icon icon={informationOutlineIcon} size="1.05em" />
+              <Icon icon={circleInfoIcon} size="1.05em" />
             </span>
             <strong className={styles.metricValue}>{authorized ? (turnsTotal === null ? "--" : compactNumber(turnsTotal)) : "0"}</strong>
           </div>
           <div className={styles.metricItem}>
             <span className={styles.metricLabel}>
               <span>{t("token消耗")}</span>
-              <Icon icon={informationOutlineIcon} size="1.05em" />
+              <Icon icon={circleInfoIcon} size="1.05em" />
             </span>
             <strong className={styles.metricValue}>{authorized ? compactNumber(totalTokens) : "0"}</strong>
           </div>
@@ -1100,7 +1101,7 @@ export function LegacyHomePage() {
 
       <section className={styles.modeFeature}>
         <div className={styles.modeIconBox}>
-          <Icon icon={mdiShieldCheckIcon} size="1.35em" />
+          <Icon icon={shieldCheckIcon} size="1.3em" />
         </div>
         <div className={styles.modeText}>
           <strong>{t("免魔法模式")}</strong>
@@ -1113,7 +1114,7 @@ export function LegacyHomePage() {
 
       <section className={styles.modelFeature}>
         <div className={styles.modelIconBox}>
-          <Icon icon={layersTripleOutlineIcon} size="1.35em" />
+          <Icon icon={boxesIcon} size="1.3em" />
         </div>
         <div className={styles.modelText}>
           <strong>{configuredModels ? t("模型已加载") : t("模型未加载")}</strong>
@@ -1127,13 +1128,13 @@ export function LegacyHomePage() {
         </div>
         {configuredModels ? (
           <span className={styles.modelCheck}>
-            <Icon icon={checkIcon} size="1.2em" />
+            <Icon icon={circleCheckIcon} size="1.1em" />
           </span>
         ) : (
           <span
             className={styles.modelLock}
           >
-            <Icon icon={lockOutlineIcon} size="1.2em" />
+            <Icon icon={lockIcon} size="1.1em" />
           </span>
         )}
       </section>
@@ -1145,7 +1146,7 @@ export function LegacyHomePage() {
           disabled={cursorBusy || serviceRunning || !license.activated || quotaExceeded}
           onClick={() => void startService()}
         >
-          <Icon icon={lightningBoltOutlineIcon} size="1.15em" className={cursorBusy && !serviceRunning ? styles.spinning : undefined} />
+          <Icon icon={zapIcon} size="1.1em" className={cursorBusy && !serviceRunning ? styles.spinning : undefined} />
           <span>{cursorBusy && !serviceRunning ? t("启动中…") : t("启动服务")}</span>
         </button>
         <button
@@ -1154,7 +1155,7 @@ export function LegacyHomePage() {
           disabled={cursorBusy || !serviceRunning}
           onClick={() => void stopService()}
         >
-          <Icon icon={powerMdiIcon} size="1.1em" className={cursorBusy && serviceRunning ? styles.spinning : undefined} />
+          <Icon icon={powerIcon} size="1.1em" className={cursorBusy && serviceRunning ? styles.spinning : undefined} />
           <span>{cursorBusy && serviceRunning ? t("停止中…") : t("停止服务")}</span>
         </button>
       </div>
@@ -1163,9 +1164,11 @@ export function LegacyHomePage() {
         <span className={styles.versionLabel}>{t("版本号：v{version}", { version })}</span>
         <div className={styles.footerActions}>
           <button type="button" onClick={() => setDialog("after-sales")}>
+            <Icon icon={headsetIcon} size="1em" />
             <span>{t("联系售后")}</span>
           </button>
           <button type="button" onClick={() => void openPurchase()}>
+            <Icon icon={keyRoundIcon} size="1em" />
             <span>{t("购买卡密")}</span>
           </button>
         </div>
@@ -1288,6 +1291,13 @@ export function LegacyHomePage() {
         </div>
       </Modal>
 
+      <CursorVersionDialog
+        open={dialog === "cursor-version"}
+        version={cursorHarness?.cursor_version ?? null}
+        installPath={cursorHarness?.cursor_install_path ?? null}
+        onClose={() => setDialog(null)}
+      />
+
       <ConfirmDialog
         open={confirmRestartCursor}
         title={t("启动服务需要重启 Cursor")}
@@ -1299,7 +1309,7 @@ export function LegacyHomePage() {
         }}
         onConfirm={() => void restartCursor()}
       >
-        <p>{t("检测到 Cursor 当前正在运行。为了让新的代理配置生效，需要重启 Cursor。请先保存工作；确认后会请求 Cursor 正常关闭，再自动重新打开。不会强制结束进程。")}</p>
+        <p>{t("检测到 Cursor 当前正在运行。为了让新的代理配置生效，需要重启 Cursor。请先保存所有工作；确认后会先请求正常关闭，若 8 秒内无法关闭，将强制结束 Cursor 并重新打开；未保存的更改可能丢失。")}</p>
       </ConfirmDialog>
       <ConfirmDialog
         open={resetConfirmOpen}
@@ -1350,7 +1360,7 @@ export function LegacyHomePage() {
       >
         <div className={styles.caDialog}>
           <div className={styles.caStatus} data-ready={caState === "ready" || undefined}>
-            <Icon icon={caState === "ready" ? checkIcon : triangleAlertIcon} size="1.2em" />
+            <Icon icon={caState === "ready" ? circleCheckIcon : triangleAlertIcon} size="1.2em" />
             <div>
               <strong>{caStateLabel}</strong>
               <small>{t("用于解析 Cursor HTTPS 请求的本地代理证书")}</small>
@@ -1371,6 +1381,7 @@ export function LegacyHomePage() {
         open={dialog === "network"}
         title={t("网络检测")}
         compact
+        fullHeight
         closeLabel={t("关闭")}
         onClose={() => setDialog(null)}
       >

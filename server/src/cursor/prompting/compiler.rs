@@ -92,3 +92,30 @@ fn append_dynamic_tools(
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_mode_with_mcp_calls_can_fetch_a_tool_schema_on_demand() {
+        let compiler = PromptCompiler::new(PromptAssets::embedded().unwrap());
+        let model = ModelSpec::new("test");
+
+        for mode in [
+            Mode::Agent,
+            Mode::Ask,
+            Mode::Plan,
+            Mode::Debug,
+            Mode::Multitask,
+            Mode::Subagent,
+        ] {
+            let prompt = compiler.prompt_spec(mode, &model, &[], false).unwrap();
+
+            assert!(
+                prompt.tools.iter().any(|tool| tool.name == "GetMcpTools"),
+                "{mode:?} must include GetMcpTools when MCP schemas are lazy-loaded"
+            );
+        }
+    }
+}

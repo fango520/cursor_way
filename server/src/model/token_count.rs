@@ -6,14 +6,42 @@ const TOKENS_PER_MESSAGE_OVERHEAD: u64 = 8;
 const TOKENS_PER_TOOL_CALL_OVERHEAD: u64 = 6;
 const TOKENS_PER_IMAGE: u64 = 1_024;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PromptTokenBreakdown {
+    pub(crate) instruction_tokens: u64,
+    pub(crate) instruction_bytes: u64,
+    pub(crate) tool_tokens: u64,
+    pub(crate) tool_count: usize,
+    pub(crate) tool_bytes: u64,
+}
+
+impl PromptTokenBreakdown {
+    pub(crate) fn total_tokens(self) -> u64 {
+        self.instruction_tokens.saturating_add(self.tool_tokens)
+    }
+}
+
 pub(crate) fn estimate_context_tokens(prompt: &PromptSpec, messages: &[ProjectedMessage]) -> u64 {
-    let instructions = estimate_text_tokens(&prompt.instructions);
-    let tools = prompt.tools.iter().fold(0_u64, |total, tool| {
-        total.saturating_add(estimate_json_tokens(tool))
-    });
-    instructions
-        .saturating_add(tools)
+    estimate_prompt_tokens(prompt)
+        .total_tokens()
         .saturating_add(estimate_projected_messages_tokens(messages))
+}
+
+pub(crate) fn estimate_prompt_tokens(prompt: &PromptSpec) -> PromptTokenBreakdown {
+    let mut tool_tokens = 0_u64;
+    let mut tool_bytes = 0_u64;
+    for tool in &prompt.tools {
+        let serialized = serde_json::to_string(tool).unwrap_or_default();
+        tool_tokens = tool_tokens.saturating_add(estimate_text_tokens(&serialized));
+        tool_bytes = tool_bytes.saturating_add(serialized.len() as u64);
+    }
+    PromptTokenBreakdown {
+        instruction_tokens: estimate_text_tokens(&prompt.instructions),
+        instruction_bytes: prompt.instructions.len() as u64,
+        tool_tokens,
+        tool_count: prompt.tools.len(),
+        tool_bytes,
+    }
 }
 
 pub(crate) fn estimate_projected_messages_tokens(messages: &[ProjectedMessage]) -> u64 {

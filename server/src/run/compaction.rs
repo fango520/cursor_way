@@ -4,8 +4,8 @@ use std::collections::HashSet;
 
 use crate::{
     model::{
-        estimate_context_tokens, estimate_projected_messages_tokens, CanonicalMessage, PreparedRun,
-        ProjectedContent, ProjectedMessage, Role,
+        estimate_context_tokens, estimate_projected_messages_tokens, estimate_prompt_tokens,
+        CanonicalMessage, PreparedRun, ProjectedContent, ProjectedMessage, Role,
     },
     store::ContextUsageAnchor,
 };
@@ -56,18 +56,37 @@ pub(super) fn output_budget(prepared: &PreparedRun, estimated_input_tokens: u64)
     )
 }
 
-/// Whether a provider failure means the prompt did not fit.
+/// Whether a provider failure means the prompt or request body did not fit.
 ///
-/// Providers report this as a plain 400 with prose, so there is nothing
-/// structured to match on. Anthropic says "prompt is too long"; OpenAI-style
-/// gateways use `context_length_exceeded` or "maximum context length".
-pub(super) fn is_context_overflow(message: &str) -> bool {
+/// Providers report limits as plain 400 errors with prose, so there is nothing
+/// structured to match on. Gateways can limit either model tokens or raw bytes.
+pub(crate) fn is_context_overflow(message: &str) -> bool {
     let lowered = message.to_ascii_lowercase();
     lowered.contains("prompt is too long")
         || lowered.contains("context window exceeded")
         || lowered.contains("model_context_window_exceeded")
         || lowered.contains("context_length_exceeded")
         || (lowered.contains("maximum context length") && lowered.contains("token"))
+        || is_request_payload_overflow(&lowered)
+}
+
+pub(crate) fn is_request_payload_overflow(message: &str) -> bool {
+    let lowered = message.to_ascii_lowercase();
+    lowered.contains("payload too large")
+        || (lowered.contains("request payload")
+            && lowered.contains("bytes")
+            && (lowered.contains("limit is") || lowered.contains("maximum")))
+}
+
+pub(super) fn has_compactable_messages(
+    messages: &[CanonicalMessage],
+    current_messages: &[CanonicalMessage],
+) -> bool {
+    let current_ids = current_messages
+        .iter()
+        .map(|message| message.message_id.as_str())
+        .collect::<HashSet<_>>();
+    !partition(messages, &current_ids).0.is_empty()
 }
 
 /// Builds the history for a compaction call.
@@ -180,7 +199,9 @@ pub(super) fn validate_compacted(
     prepared: &PreparedRun,
     projected_messages: &[ProjectedMessage],
 ) -> std::result::Result<u64, String> {
-    let estimated = estimate_context_tokens(&prepared.prompt, projected_messages);
+    let prompt = estimate_prompt_tokens(&prepared.prompt);
+    let message_tokens = estimate_projected_messages_tokens(projected_messages);
+    let estimated = prompt.total_tokens().saturating_add(message_tokens);
     let Some(budget) = input_budget(prepared) else {
         return Ok(estimated);
     };
@@ -188,7 +209,15 @@ pub(super) fn validate_compacted(
         return Ok(estimated);
     }
     Err(format!(
-        "context overflow after compaction: estimated input {estimated} tokens exceeds budget {budget} tokens"
+        "context overflow after compaction: estimated input {estimated} tokens exceeds budget {budget} tokens (prompt_tokens={}, instruction_tokens={}, instruction_bytes={}, tool_tokens={}, tool_count={}, tool_bytes={}, message_tokens={}, message_count={})",
+        prompt.total_tokens(),
+        prompt.instruction_tokens,
+        prompt.instruction_bytes,
+        prompt.tool_tokens,
+        prompt.tool_count,
+        prompt.tool_bytes,
+        message_tokens,
+        projected_messages.len(),
     ))
 }
 
@@ -337,6 +366,11 @@ mod tests {
         assert!(is_context_overflow(
             "This model's maximum context length is 128000 tokens"
         ));
+        assert!(is_context_overflow(
+            "provider error: Anthropic 400 Bad Request: {\"error\":{\"message\":\
+             \"HTTP 400: from Kiro IDE: request payload is 447115 bytes after context \
+             truncation; Kiro IDE limit is 393216 bytes\",\"type\":\"invalid_request_error\"}}"
+        ));
 
         // Unrelated failures must not trigger a compaction, which would
         // destroy history to fix something compaction cannot fix.
@@ -344,6 +378,29 @@ mod tests {
         assert!(!is_context_overflow("429 Too Many Requests"));
         assert!(!is_context_overflow(
             "This model does not support assistant message prefill"
+        ));
+        assert!(!is_context_overflow(
+            "provider error: Anthropic 400 Bad Request: malformed request body"
+        ));
+        assert!(!is_context_overflow(
+            "Anthropic 413 [upstream-request-too-large] This request exceeds the upstream model's size limit. Reduce the number or resolution of images, or switch to a model that supports larger requests."
+        ));
+    }
+
+    #[test]
+    fn only_non_current_messages_are_compactable_after_a_payload_overflow() {
+        let current =
+            CanonicalMessage::text("current", Role::User, Origin::Runtime, "current question");
+
+        assert!(!has_compactable_messages(
+            std::slice::from_ref(&current),
+            std::slice::from_ref(&current),
+        ));
+
+        let old = CanonicalMessage::text("old", Role::User, Origin::Runtime, "older question");
+        assert!(has_compactable_messages(
+            &[old, current.clone()],
+            &[current],
         ));
     }
 
@@ -537,5 +594,32 @@ mod tests {
         assert!(validate_compacted(&prepared, &projected)
             .unwrap_err()
             .contains("context overflow after compaction"));
+    }
+
+    #[test]
+    fn compacted_overflow_reports_prompt_and_history_breakdown() {
+        let mut prepared = prepared(16_384);
+        prepared.prompt.tools.push(crate::model::ToolDefinition {
+            name: "large_tool".into(),
+            description: "x".repeat(40_000),
+            parameters: serde_json::json!({"type": "object"}),
+        });
+        let messages = vec![CanonicalMessage::text(
+            "user",
+            Role::User,
+            Origin::Runtime,
+            "history".repeat(4_000),
+        )];
+        let projected = project_messages(&messages).unwrap();
+
+        let error = validate_compacted(&prepared, &projected).unwrap_err();
+
+        assert!(error.contains("prompt_tokens="));
+        assert!(error.contains("instruction_tokens="));
+        assert!(error.contains("tool_tokens="));
+        assert!(error.contains("tool_count=1"));
+        assert!(error.contains("tool_bytes="));
+        assert!(error.contains("message_tokens="));
+        assert!(error.contains("message_count=1"));
     }
 }

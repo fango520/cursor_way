@@ -375,7 +375,12 @@ fn failure(
 ) -> Box<ModelCycleFailure> {
     let retryable = match &failure {
         RunFailure::Protocol(_) => true,
-        RunFailure::Provider(message) if is_rejected_request(message) => false,
+        RunFailure::Provider(message)
+            if is_rejected_request(message)
+                || crate::provider::is_terminal_provider_error_message(message) =>
+        {
+            false
+        }
         RunFailure::Provider(_) => true,
         RunFailure::Store(_) | RunFailure::Client(_) => false,
     };
@@ -542,6 +547,15 @@ mod tests {
             None,
         );
         assert!(!unauthorized.retryable);
+        let oversized = failure(
+            RunFailure::Provider(
+                "Anthropic 413 [upstream-request-too-large] request exceeds upstream limit".into(),
+            ),
+            String::new(),
+            String::new(),
+            None,
+        );
+        assert!(!oversized.retryable);
         // A status-looking number inside the body is not a status code.
         let body_number = failure(
             RunFailure::Provider("Anthropic 502 Bad Gateway: upstream returned 400".into()),

@@ -23,8 +23,16 @@ pub struct ModelInvocation {
     pub call_id: String,
     pub run_id: String,
     pub conversation_id: String,
+    pub use_conversation_cache_key: bool,
     pub provider_call_index: u64,
     pub request: ModelRequest,
+}
+
+impl ModelInvocation {
+    pub(crate) fn cache_key(&self) -> Option<String> {
+        self.use_conversation_cache_key
+            .then(|| format!("cursor-way:{}", self.conversation_id))
+    }
 }
 
 pub(crate) fn normalize_provider_tool_call_ids(history: &mut [ProjectedMessage]) {

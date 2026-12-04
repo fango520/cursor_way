@@ -1,6 +1,7 @@
 //! Exposes the local desktop application integration.
 mod account;
 mod ca;
+mod capture;
 mod process;
 mod proxy;
 mod run_mode;
@@ -18,6 +19,10 @@ use crate::{
 };
 
 use self::{ca::CaManager, proxy::ProxyRuntime};
+
+pub use capture::CursorCaptureDiagnostics;
+pub(crate) use capture::CursorCaptureEvent;
+pub(crate) use capture::{CursorCaptureSnapshot, CursorCaptureStage};
 
 pub(crate) fn proxy_host_allowed(host: &str) -> bool {
     proxy::is_cursor_host(host)
@@ -63,6 +68,8 @@ pub struct CursorHarnessStatus {
     pub proxy_url: Option<String>,
     pub ca_install_command: Option<String>,
     pub cursor_running: bool,
+    pub cursor_version: Option<String>,
+    pub cursor_install_path: Option<String>,
     pub restart_required: bool,
 }
 
@@ -86,6 +93,7 @@ struct Inner {
     ca_initialization: Mutex<()>,
     backend_addr: RwLock<Option<SocketAddr>>,
     tab_mode: Arc<RwLock<TabMode>>,
+    capture: CursorCaptureDiagnostics,
     proxy: Mutex<ProxyRuntime>,
     restart_required: RwLock<bool>,
 }
@@ -99,6 +107,7 @@ impl CursorHarness {
                 ca_initialization: Mutex::new(()),
                 backend_addr: RwLock::new(None),
                 tab_mode: Arc::new(RwLock::new(TabMode::default())),
+                capture: CursorCaptureDiagnostics::default(),
                 proxy: Mutex::new(ProxyRuntime::default()),
                 restart_required: RwLock::new(false),
             }),
@@ -113,6 +122,14 @@ impl CursorHarness {
         self.inner.proxy.lock().await.port()
     }
 
+    pub(crate) fn capture_diagnostics(&self) -> CursorCaptureDiagnostics {
+        self.inner.capture.clone()
+    }
+
+    pub(crate) fn cursor_capture(&self) -> CursorCaptureSnapshot {
+        self.inner.capture.snapshot()
+    }
+
     pub async fn cleanup_stale_settings(&self) -> Result<()> {
         settings::clear_stale_managed_settings()
     }
@@ -123,6 +140,7 @@ impl CursorHarness {
         let enabled_models = configured_models;
         let ca = self.inner.ca.state()?;
         let cursor_running = process::cursor_running().await?;
+        let cursor_info = process::cursor_installation_info().await;
         if self.inner.store.cursor_takeover_enabled().await?
             && matches!(ca, CaState::Ready)
             && self.inner.backend_addr.read().is_some()
@@ -166,6 +184,8 @@ impl CursorHarness {
             proxy_url,
             ca_install_command: self.inner.ca.install_command(),
             cursor_running,
+            cursor_version: cursor_info.version,
+            cursor_install_path: cursor_info.install_path,
             restart_required: *self.inner.restart_required.read(),
         })
     }
@@ -249,6 +269,7 @@ impl CursorHarness {
                 ca,
                 requested_port,
                 self.inner.tab_mode.clone(),
+                self.inner.capture.clone(),
             )
             .await?;
         if let Err(error) = self.inner.store.set_proxy_port(actual_port).await {
@@ -297,9 +318,10 @@ impl CursorHarness {
     }
 
     pub async fn disable(&self) -> Result<()> {
-        settings::clear_proxy_settings()?;
+        let settings_result = settings::clear_proxy_settings();
         self.inner.proxy.lock().await.stop().await;
         *self.inner.restart_required.write() = false;
+        settings_result?;
         Ok(())
     }
 }

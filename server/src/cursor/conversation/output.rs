@@ -1044,39 +1044,97 @@ pub(crate) fn finish_failed(handle: &TransportHandle, error: &Error) -> Result<(
         message,
         details: Vec::new(),
     };
-    let stream_error = match error {
-        Error::Provider(_) | Error::Http(_) => {
-            let detail = ai::ErrorDetails {
-                error: ai::error_details::Error::ProviderError as i32,
-                details: Some(ai::CustomErrorDetails {
-                    title: "Provider Error".into(),
-                    detail: error.to_string(),
-                    allow_command_links_potentially_unsafe_please_only_use_for_handwritten_trusted_markdown: Some(true),
-                    is_retryable: Some(true),
-                    show_request_id: Some(true),
-                    should_show_immediate_error: Some(false),
-                }),
-                is_expected: Some(true),
-            };
-            ConnectStreamError {
-                code: ConnectCode::Unavailable,
-                message: error.to_string(),
-                details: vec![ConnectErrorDetail {
-                    type_name: "aiserver.v1.ErrorDetails".into(),
-                    value: STANDARD_NO_PAD.encode(detail.encode_to_vec()),
-                }],
-            }
+    let stream_error = if let Some(details) = model_error_details(error) {
+        let message = details.detail.clone();
+        let code = if details.is_retryable == Some(false) {
+            ConnectCode::InvalidArgument
+        } else {
+            ConnectCode::Unavailable
+        };
+        let detail = ai::ErrorDetails {
+            error: ai::error_details::Error::ProviderError as i32,
+            details: Some(details),
+            is_expected: Some(true),
+        };
+        ConnectStreamError {
+            code,
+            message,
+            details: vec![ConnectErrorDetail {
+                type_name: "aiserver.v1.ErrorDetails".into(),
+                value: STANDARD_NO_PAD.encode(detail.encode_to_vec()),
+            }],
         }
-        Error::Protocol(message) => plain(ConnectCode::InvalidArgument, message.clone()),
-        Error::Decode(_) | Error::Json(_) => plain(ConnectCode::InvalidArgument, error.to_string()),
-        Error::RunNotFound(_) => plain(ConnectCode::NotFound, error.to_string()),
-        Error::Cancelled => plain(ConnectCode::Canceled, error.to_string()),
-        _ => plain(ConnectCode::Internal, error.to_string()),
+    } else {
+        match error {
+            Error::Protocol(message) => plain(ConnectCode::InvalidArgument, message.clone()),
+            Error::Decode(_) | Error::Json(_) => {
+                plain(ConnectCode::InvalidArgument, error.to_string())
+            }
+            Error::RunNotFound(_) => plain(ConnectCode::NotFound, error.to_string()),
+            Error::Cancelled => plain(ConnectCode::Canceled, error.to_string()),
+            _ => plain(ConnectCode::Internal, error.to_string()),
+        }
     };
     handle
         .emit_frame(encode_error_end_stream(&stream_error).unwrap_or_else(|_| encode_end_stream()));
     handle.close_output();
     Ok(())
+}
+
+fn model_error_details(
+    error: &Error,
+) -> Option<crate::cursor::protocol::proto::aiserver::v1::CustomErrorDetails> {
+    const PAYLOAD: (&str, &str, bool) = (
+        "请求内容过大",
+        "请减少截图数量或降低截图分辨率，移除不必要的附件，或分批发送。也可以切换到支持更大请求的模型。",
+        false,
+    );
+    const CONTEXT: (&str, &str, bool) = (
+        "模型上下文超限",
+        "请缩短本次输入，减少引用的文件和截图。对话历史较长时，可新建对话并带上必要摘要，或切换到上下文更大的模型。",
+        false,
+    );
+    const PROVIDER: (&str, &str, bool) = (
+        "模型服务请求失败",
+        "请稍后重试或切换模型。如果问题持续，请在 Cursor Way 调用记录或上游后台查看这次请求的错误详情。",
+        true,
+    );
+    let (title, detail, retryable) = match error {
+        Error::Provider(message) if crate::provider::is_request_too_large_error(error)
+            || crate::run::is_request_payload_overflow(message) =>
+        {
+            PAYLOAD
+        }
+        Error::Http(error) if error.status() == Some(reqwest::StatusCode::PAYLOAD_TOO_LARGE) => {
+            PAYLOAD
+        }
+        Error::Provider(message) if crate::run::is_context_overflow(message) => {
+            CONTEXT
+        }
+        Error::Protocol(message) if message.starts_with("context overflow after compaction:") => {
+            CONTEXT
+        }
+        Error::Provider(_) if crate::provider::is_tool_refusal(error) => {
+            ("模型拒绝执行工具", "本轮工具未执行。请调整请求后再试，或切换模型。", false)
+        }
+        Error::Provider(_) if crate::provider::is_terminal_provider_error(error) => {
+            ("上游服务请求失败", "请先在上游后台查看这次请求的错误详情。若提示请求过大，请减少截图数量或降低分辨率，再分批发送。若提示上下文超限，请精简引用内容、新建对话，或切换到上下文更大的模型。", false)
+        }
+        Error::Provider(message) if message == "model stopped before completing the response" => {
+            ("模型输出未完成", "请把任务拆成几步，或让模型继续生成。频繁中断时，可以切换到支持更长输出的模型。", true)
+        }
+        Error::Provider(_) | Error::Http(_) => PROVIDER,
+        _ => return None,
+    };
+    Some(crate::cursor::protocol::proto::aiserver::v1::CustomErrorDetails {
+        title: title.into(),
+        detail: detail.into(),
+        allow_command_links_potentially_unsafe_please_only_use_for_handwritten_trusted_markdown:
+            Some(false),
+        is_retryable: Some(retryable),
+        show_request_id: Some(true),
+        should_show_immediate_error: Some(!retryable),
+    })
 }
 
 pub(crate) fn finish_cancelled(handle: &TransportHandle) -> Result<()> {
@@ -1102,7 +1160,7 @@ fn checkpoint_context_tokens(checkpoint: &pb::ConversationStateStructure) -> Opt
 
 #[cfg(test)]
 mod tests {
-    use super::{accept_tool_completion, checkpoint_context_tokens};
+    use super::{accept_tool_completion, checkpoint_context_tokens, model_error_details};
     use crate::{cursor::protocol::proto::agent::v1 as pb, run::CommandResult, Error};
 
     #[test]
@@ -1135,5 +1193,46 @@ mod tests {
             accept_tool_completion(CommandResult::StaleTarget, "request", "run", "call"),
             Err(Error::RunNotFound(request_id)) if request_id == "request"
         ));
+    }
+
+    #[test]
+    fn oversized_provider_request_is_immediately_actionable_in_cursor() {
+        let error = crate::provider::request_too_large_error("Anthropic");
+        let details = model_error_details(&error).unwrap();
+        assert_eq!(details.title, "请求内容过大");
+        assert!(details.detail.contains("减少截图数量"));
+        assert_eq!(details.is_retryable, Some(false));
+        assert_eq!(details.should_show_immediate_error, Some(true));
+    }
+
+    #[test]
+    fn ordinary_provider_errors_keep_their_retry_behavior() {
+        let details = model_error_details(&Error::Provider("upstream unavailable".into())).unwrap();
+
+        assert_eq!(details.title, "模型服务请求失败");
+        assert!(details.detail.contains("调用记录"));
+        assert_eq!(details.is_retryable, Some(true));
+        assert_eq!(details.should_show_immediate_error, Some(false));
+    }
+
+    #[test]
+    fn context_limits_and_ambiguous_relay_errors_get_distinct_guidance() {
+        for error in [
+            Error::Protocol(
+                "context overflow after compaction: estimated input exceeds budget".into(),
+            ),
+            Error::Provider("OpenAI 400: context_length_exceeded".into()),
+        ] {
+            let details = model_error_details(&error).unwrap();
+            assert_eq!(details.title, "模型上下文超限");
+            assert!(details.detail.contains("新建对话"));
+            assert_eq!(details.is_retryable, Some(false));
+        }
+
+        let error = crate::provider::upstream_relay_failure_error("Anthropic");
+        let details = model_error_details(&error).unwrap();
+        assert_eq!(details.title, "上游服务请求失败");
+        assert!(details.detail.contains("在上游后台查看这次请求的错误详情"));
+        assert!(details.detail.contains("若提示请求过大"));
     }
 }

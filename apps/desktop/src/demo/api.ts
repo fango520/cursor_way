@@ -1,12 +1,16 @@
 import type {
   CallDetail,
   CursorHarnessStatus,
+  CursorRunModeStatus,
   LicenseStatus,
   LlmCall,
   Model,
+  NetworkDiagnosticResult,
   Overview,
   OverviewTokenUsageBucket,
+  PluginRuntimeStatus,
   ProxySettings,
+  TokenPricingSettings,
   StatisticsStorage,
   TabSettings,
 } from "../shared/api";
@@ -84,9 +88,10 @@ let harnessStatus: CursorHarnessStatus = {
   proxy_url: "http://127.0.0.1:54321",
   ca_install_command: null,
   cursor_running: true,
+  cursor_version: "3.10.20",
+  cursor_install_path: "/Applications/Cursor.app",
   restart_required: false,
 };
-
 let detailed = true;
 let portSettings = { proxy_port: 0, service_port: 0 };
 let proxySettings: ProxySettings = {
@@ -95,6 +100,12 @@ let proxySettings: ProxySettings = {
   auth_enabled: false,
   username: "",
   has_password: false,
+};
+let pricingSettings: TokenPricingSettings = {
+  input_per_million: 5,
+  output_per_million: 25,
+  cache_read_per_million: 0.5,
+  cache_write_per_million: 6.25,
 };
 let tabSettings: TabSettings = { mode: "public", address: "" };
 let storage: StatisticsStorage = { bytes: 26_004_480, call_count: calls.length, trace_count: calls.length };
@@ -217,10 +228,102 @@ export function installDemoApi() {
       return method === "DELETE" ? empty() : json(models[0]);
     }
     if (path === "/overview") return json(createOverview(url.searchParams));
+    if (path === "/network/diagnostics") return json({
+      overallStatus: "info",
+      summary: "演示环境未连接实际网络和 Cursor",
+      checkedAt: new Date().toLocaleString(),
+      items: [
+        {
+          key: "dns",
+          title: "DNS 连通性检测",
+          status: "success",
+          detail: "系统 DNS 已解析授权服务和模型服务；具体域名和 IP 已隐藏",
+          durationMs: 18,
+        },
+        {
+          key: "localProxy",
+          title: "本地代理状态检测",
+          status: "success",
+          detail: "演示状态：本地代理已启动，Cursor 接管配置已应用",
+        },
+        {
+          key: "cursorCommunication",
+          title: "Cursor 与软件通信分析",
+          status: "info",
+          detail: "演示环境没有真实 Cursor 请求，无法判断通信状态",
+          suggestion: "在实际软件中运行网络检测并发送一条 Cursor 消息。",
+          steps: [
+            { title: "接管配置", status: "success", detail: "本机代理已启动且 Cursor 接管配置已应用" },
+            { title: "CONNECT 到达", status: "info", detail: "演示环境没有真实连接记录" },
+            { title: "TLS 握手", status: "info", detail: "演示环境没有真实握手记录" },
+            { title: "请求解密", status: "info", detail: "尚未观察到解密后的请求" },
+            { title: "插件后端", status: "info", detail: "尚未观察到后端处理记录" },
+            { title: "响应返回 Cursor", status: "info", detail: "尚未观察到响应返回记录" },
+          ],
+        },
+        {
+          key: "outboundProxy",
+          title: "出站代理状态",
+          status: "info",
+          detail: "软件遵循操作系统系统代理设置；本地代理软件或 VPN/TUN 可能影响探测",
+          suggestion: "代理地址不会在诊断结果中显示。",
+        },
+        {
+          key: "licenseService",
+          title: "授权服务 HTTPS 探测",
+          status: "success",
+          detail: "HTTPS GET / 已收到 HTTP 404；根路径返回 404 属于可达，探测走操作系统系统代理",
+          durationMs: 92,
+          steps: [
+            { title: "请求", status: "success", detail: "HTTPS GET /，使用操作系统系统代理" },
+            { title: "服务响应", status: "success", detail: "收到 HTTP 404" },
+          ],
+        },
+        {
+          key: "modelService",
+          title: "模型服务 HTTPS 探测",
+          status: "success",
+          detail: "HTTPS GET / 已收到 HTTP 200（走操作系统系统代理）",
+          durationMs: 105,
+          steps: [
+            { title: "请求", status: "success", detail: "HTTPS GET /，使用操作系统系统代理" },
+            { title: "服务响应", status: "success", detail: "收到 HTTP 200" },
+          ],
+        },
+      ],
+    } satisfies NetworkDiagnosticResult);
     if (path === "/llm-calls") return json(calls);
     if (path.startsWith("/llm-calls/")) return json(createCallDetail(path.slice("/llm-calls/".length)));
+    if (path === "/plugins" && method === "GET") return json([]);
     if (path === "/harness/cursor/status") return json(harnessStatus);
+    if (path === "/harness/cursor/run-mode") return json({
+      os: "windows",
+      detected: true,
+      run_everything: true,
+      needs_run_everything: false,
+      source: "demo",
+      run_mode: "run_everything",
+      approval_mode: "",
+      user_configured_policy_type: "",
+      sandbox_auto_run_setting_known: false,
+      sandbox_auto_run_setting_enabled: false,
+      state_db_path: "",
+      latest_log_path: "",
+      latest_log_time: "",
+      recent_sandbox_unsupported_error: false,
+      warning: "",
+      error: "",
+    } satisfies CursorRunModeStatus);
     if (path === "/harness/cursor/ca/initialize") return json(harnessStatus);
+    if (path === "/plugins/runtime" && method === "GET") return json({
+      state: "uninitialized",
+      version: "",
+      target: null,
+      phase: null,
+      downloaded_bytes: 0,
+      total_bytes: null,
+      error: null,
+    } satisfies PluginRuntimeStatus);
     if (path === "/harness/cursor/enabled") {
       const enabled = Boolean((body as { enabled?: unknown } | null)?.enabled);
       const restartCursor = Boolean((body as { restart_cursor?: unknown } | null)?.restart_cursor);
@@ -238,6 +341,11 @@ export function installDemoApi() {
     if (path === "/settings/observability") {
       detailed = Boolean((body as { detailed?: unknown } | null)?.detailed);
       return json({ detailed });
+    }
+    if (path === "/settings/pricing" && method === "GET") return json(pricingSettings);
+    if (path === "/settings/pricing") {
+      pricingSettings = body as TokenPricingSettings;
+      return json(pricingSettings);
     }
     if (path === "/settings/ports" && method === "GET") return json(portSettings);
     if (path === "/settings/ports") {

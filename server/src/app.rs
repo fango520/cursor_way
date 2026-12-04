@@ -74,7 +74,14 @@ impl App {
             license.clone(),
         )?;
         let harness = control.cursor_harness().clone();
-        let mut router = api::router(registry.clone(), clients)?;
+        let shutdown_harness = harness.clone();
+        license
+            .set_before_logout_hook(move || {
+                let harness = shutdown_harness.clone();
+                Box::pin(async move { harness.set_enabled(false, false).await.map(|_| ()) })
+            })
+            .await;
+        let mut router = api::router(registry.clone(), clients, harness.capture_diagnostics())?;
         router = match &config.console {
             Some(ConsoleSource::Directory(directory)) => {
                 router.merge(control::web_router(control.clone(), directory))

@@ -17,6 +17,13 @@ use crate::{
     Error, Result,
 };
 
+const MCP_CATALOG_MAX_BYTES: usize = 24 * 1024;
+const MCP_DESCRIPTION_MAX_CHARS: usize = 256;
+const MCP_DEFINITION_PATH_MAX_CHARS: usize = 512;
+const MCP_DYNAMIC_TOOL_PROMPT_MAX_BYTES: usize = 64 * 1024;
+const MCP_DYNAMIC_TOOL_DESCRIPTION_MAX_CHARS: usize = 256;
+const MCP_DYNAMIC_TOOL_SCHEMA_DESCRIPTION_MAX_CHARS: usize = 128;
+
 pub async fn hydrate(
     request: &pb::AgentRunRequest,
     context_sync: &RequestContextSynchronizer,
@@ -288,85 +295,134 @@ pub fn compile_context(context: &pb::RequestContext, today: &str) -> String {
             subagents.join("\n")
         ));
     }
+    if let Some(catalog) = context
+        .mcp_meta_tool_options
+        .as_ref()
+        .and_then(compile_mcp_catalog)
     {
-        let servers = context
-            .mcp_meta_tool_options
-            .as_ref()
-            .into_iter()
-            .flat_map(|options| &options.mcp_descriptors)
-            .filter_map(compile_mcp_descriptor)
-            .collect::<Vec<_>>();
-        if !servers.is_empty() {
-            sections.push(format!(
-                "<mcp_meta_tools>\nThe following MCP tools are available. Call a listed tool directly with CallMcpTool without calling GetMcpTools first. If a call returns an error, use it to correct the arguments or authentication and retry when appropriate.\n<mcp_meta_tool_servers>\n{}\n</mcp_meta_tool_servers>\n</mcp_meta_tools>",
-                servers.join("\n")
-            ));
-        }
+        sections.push(catalog);
     }
     sections.join("\n\n")
 }
 
-fn compile_mcp_descriptor(server: &pb::McpDescriptor) -> Option<String> {
-    if server.server_identifier.trim().is_empty() {
+fn compile_mcp_catalog(options: &pb::McpMetaToolOptions) -> Option<String> {
+    let instruction = "Use definition_path when present. Otherwise call GetMcpTools for one specific server and tool to retrieve its schema before calling it with CallMcpTool. If a tool is not listed, use GetMcpTools to discover it. Avoid fetching the full catalog unless necessary.";
+    let open = format!("<mcp_meta_tools>\n{instruction}\n<mcp_meta_tool_servers>\n");
+    let close = "\n</mcp_meta_tool_servers>\n</mcp_meta_tools>";
+    const FOOTER_RESERVE: usize = 160;
+    if open.len() + close.len() + FOOTER_RESERVE > MCP_CATALOG_MAX_BYTES {
         return None;
     }
-    let tools = server
-        .tools
-        .iter()
-        .filter(|tool| !tool.tool_name.trim().is_empty())
-        .map(|tool| {
-            let mut lines = vec![format!("<mcp_tool name=\"{}\">", xml(&tool.tool_name))];
-            if let Some(path) = tool
-                .definition_path
-                .as_deref()
-                .filter(|value| !value.trim().is_empty())
-            {
-                lines.push(format!("<definition_path>{}</definition_path>", xml(path)));
-            }
-            if let Some(description) = tool
-                .description
-                .as_deref()
-                .filter(|value| !value.trim().is_empty())
-            {
-                lines.push(format!("<description>{}</description>", xml(description)));
-            }
-            if let Some(schema) = mcp_input_schema(tool) {
-                lines.push(format!("<input_schema>{}</input_schema>", xml(&schema)));
-            }
-            lines.push("</mcp_tool>".into());
-            lines.join("\n")
-        })
-        .collect::<Vec<_>>();
-    if tools.is_empty() {
-        return None;
-    }
-    Some(format!(
-        "<mcp_meta_tool_server name=\"{}\" identifier=\"{}\">\n<tools>\n{}\n</tools>\n</mcp_meta_tool_server>",
-        xml(if server.server_name.trim().is_empty() {
+
+    let mut descriptors = options.mcp_descriptors.iter().collect::<Vec<_>>();
+    descriptors.sort_by(|left, right| {
+        left.server_identifier
+            .cmp(&right.server_identifier)
+            .then_with(|| left.server_name.cmp(&right.server_name))
+    });
+
+    let mut output = open;
+    let mut omitted_servers = 0;
+    let mut omitted_tools = 0;
+    let mut has_tools = false;
+    for server in descriptors {
+        if server.server_identifier.trim().is_empty() {
+            continue;
+        }
+        let tools = server
+            .tools
+            .iter()
+            .filter(|tool| !tool.tool_name.trim().is_empty())
+            .collect::<Vec<_>>();
+        if tools.is_empty() {
+            continue;
+        }
+        has_tools = true;
+
+        let display_name = if server.server_name.trim().is_empty() {
             &server.server_identifier
         } else {
             &server.server_name
-        }),
-        xml(&server.server_identifier),
-        tools.join("\n"),
-    ))
+        };
+        let server_header = format!(
+            "<mcp_meta_tool_server name=\"{}\" identifier=\"{}\">\n<tools>\n",
+            xml(display_name),
+            xml(&server.server_identifier),
+        );
+        let server_close = "\n</tools>\n</mcp_meta_tool_server>\n";
+        if output.len() + server_header.len() + server_close.len() + close.len() + FOOTER_RESERVE
+            > MCP_CATALOG_MAX_BYTES
+        {
+            omitted_servers += 1;
+            omitted_tools += tools.len();
+            continue;
+        }
+
+        output.push_str(&server_header);
+        let mut visible_tools = 0;
+        for tool in tools {
+            let entry = compile_mcp_tool(tool);
+            if output.len() + entry.len() + server_close.len() + close.len() + FOOTER_RESERVE
+                > MCP_CATALOG_MAX_BYTES
+            {
+                omitted_tools += 1;
+                continue;
+            }
+            output.push_str(&entry);
+            output.push('\n');
+            visible_tools += 1;
+        }
+        if visible_tools == 0 {
+            omitted_servers += 1;
+        }
+        output.push_str(server_close);
+    }
+
+    if omitted_servers != 0 || omitted_tools != 0 {
+        output.push_str(&format!(
+            "<mcp_catalog_omitted servers=\"{omitted_servers}\" tools=\"{omitted_tools}\" />\n"
+        ));
+    }
+    output.push_str(close);
+    debug_assert!(output.len() <= MCP_CATALOG_MAX_BYTES);
+    tracing::info!(
+        catalog_bytes = output.len(),
+        omitted_servers,
+        omitted_tools,
+        "compiled bounded Cursor MCP catalog"
+    );
+    has_tools.then_some(output)
 }
 
-fn mcp_input_schema(tool: &pb::McpToolDescriptor) -> Option<String> {
-    tool.input_schema_json
+fn compile_mcp_tool(tool: &pb::McpToolDescriptor) -> String {
+    let mut lines = vec![format!("<mcp_tool name=\"{}\">", xml(&tool.tool_name))];
+    if let Some(path) = tool.definition_path.as_deref().filter(|value| {
+        !value.trim().is_empty() && value.chars().count() <= MCP_DEFINITION_PATH_MAX_CHARS
+    }) {
+        lines.push(format!("<definition_path>{}</definition_path>", xml(path)));
+    }
+    if let Some(description) = tool
+        .description
         .as_deref()
         .filter(|value| !value.trim().is_empty())
-        .map(|value| {
-            serde_json::from_str::<Value>(value)
-                .map(|value| value.to_string())
-                .unwrap_or_else(|_| value.to_string())
-        })
-        .or_else(|| {
-            tool.input_schema
-                .as_ref()
-                .map(prost_value)
-                .map(|value| value.to_string())
-        })
+    {
+        lines.push(format!(
+            "<description>{}</description>",
+            xml(&truncate_chars(description, MCP_DESCRIPTION_MAX_CHARS))
+        ));
+    }
+    lines.push("</mcp_tool>".into());
+    lines.join("\n")
+}
+
+fn truncate_chars(value: &str, limit: usize) -> String {
+    let mut characters = value.chars();
+    let truncated = characters.by_ref().take(limit).collect::<String>();
+    if characters.next().is_some() {
+        format!("{truncated}...")
+    } else {
+        truncated
+    }
 }
 
 pub fn meta_mcp_routes(context: &pb::RequestContext) -> HashMap<(String, String), McpRoute> {
@@ -398,6 +454,168 @@ pub fn meta_mcp_routes(context: &pb::RequestContext) -> HashMap<(String, String)
             })
         })
         .collect()
+}
+
+pub fn prompt_dynamic_mcp_tools(
+    dynamic: &BTreeMap<String, (pb::McpToolDefinition, ToolDefinition)>,
+    context: &pb::RequestContext,
+    context_window_tokens: Option<u64>,
+) -> Vec<ToolDefinition> {
+    let routes = meta_mcp_routes(context);
+    let mut routed_count = 0;
+    let mut inline_schema_bytes = 0;
+    let mut prompt_tools = dynamic
+        .values()
+        .filter_map(|(wire, definition)| {
+            let can_call_through_meta_tool =
+                routes.iter().any(|((server_id, tool_name), route)| {
+                    tool_name == &wire.tool_name
+                        && (server_id == &wire.provider_identifier
+                            || route.provider_identifier == wire.provider_identifier
+                            || route.name == wire.name)
+                });
+            if can_call_through_meta_tool {
+                routed_count += 1;
+                return None;
+            }
+
+            inline_schema_bytes +=
+                serde_json::to_vec(definition).map_or(0, |encoded| encoded.len());
+            let mut definition = definition.clone();
+            definition.description = truncate_chars(
+                &definition.description,
+                MCP_DYNAMIC_TOOL_DESCRIPTION_MAX_CHARS,
+            );
+            compact_dynamic_schema(
+                &mut definition.parameters,
+                MCP_DYNAMIC_TOOL_SCHEMA_DESCRIPTION_MAX_CHARS,
+            );
+            Some(definition)
+        })
+        .collect::<Vec<_>>();
+
+    let prompt_budget_bytes = dynamic_tool_prompt_budget(context_window_tokens);
+    let mut prompt_tool_bytes = dynamic_tools_bytes(&prompt_tools);
+    let mut schema_descriptions_removed = 0;
+    let mut schema_collapsed_count = 0;
+
+    if prompt_tool_bytes > prompt_budget_bytes {
+        for tool in &mut prompt_tools {
+            if strip_schema_descriptions(&mut tool.parameters) {
+                schema_descriptions_removed += 1;
+            }
+        }
+        prompt_tool_bytes = dynamic_tools_bytes(&prompt_tools);
+    }
+
+    if prompt_tool_bytes > prompt_budget_bytes {
+        let mut largest_schemas = (0..prompt_tools.len()).collect::<Vec<_>>();
+        largest_schemas.sort_by_key(|index| {
+            std::cmp::Reverse(
+                serde_json::to_vec(&prompt_tools[*index].parameters)
+                    .map_or(0, |encoded| encoded.len()),
+            )
+        });
+        for index in largest_schemas {
+            if prompt_tool_bytes <= prompt_budget_bytes {
+                break;
+            }
+            let tool = &mut prompt_tools[index];
+            let old_bytes = serde_json::to_vec(&tool.parameters).map_or(0, |encoded| encoded.len());
+            tool.parameters = serde_json::json!({"type": "object"});
+            let new_bytes = serde_json::to_vec(&tool.parameters).map_or(0, |encoded| encoded.len());
+            prompt_tool_bytes = prompt_tool_bytes
+                .saturating_sub(old_bytes)
+                .saturating_add(new_bytes);
+            schema_collapsed_count += 1;
+        }
+    }
+
+    if prompt_tool_bytes > prompt_budget_bytes {
+        for tool in &mut prompt_tools {
+            tool.description = truncate_chars(&tool.description, 64);
+        }
+        prompt_tool_bytes = dynamic_tools_bytes(&prompt_tools);
+    }
+    if prompt_tool_bytes > prompt_budget_bytes {
+        for tool in &mut prompt_tools {
+            tool.description.clear();
+        }
+        prompt_tool_bytes = dynamic_tools_bytes(&prompt_tools);
+    }
+
+    tracing::info!(
+        dynamic_tool_count = dynamic.len(),
+        meta_routed_tool_count = routed_count,
+        inline_tool_count = prompt_tools.len(),
+        inline_schema_bytes,
+        prompt_tool_bytes,
+        prompt_budget_bytes,
+        tools_with_schema_descriptions_removed = schema_descriptions_removed,
+        schema_collapsed_count,
+        over_budget_bytes = prompt_tool_bytes.saturating_sub(prompt_budget_bytes),
+        "compiled bounded Cursor dynamic MCP tools"
+    );
+    prompt_tools
+}
+
+fn dynamic_tool_prompt_budget(context_window_tokens: Option<u64>) -> usize {
+    context_window_tokens
+        .map(|window| {
+            window
+                .saturating_div(2)
+                .clamp(4 * 1024, MCP_DYNAMIC_TOOL_PROMPT_MAX_BYTES as u64) as usize
+        })
+        .unwrap_or(MCP_DYNAMIC_TOOL_PROMPT_MAX_BYTES)
+}
+
+fn compact_dynamic_schema(value: &mut Value, description_limit: usize) {
+    match value {
+        Value::Object(object) => {
+            for key in [
+                "example",
+                "examples",
+                "title",
+                "markdownDescription",
+                "$comment",
+            ] {
+                object.remove(key);
+            }
+            if let Some(Value::String(description)) = object.get_mut("description") {
+                *description = truncate_chars(description, description_limit);
+            }
+            for value in object.values_mut() {
+                compact_dynamic_schema(value, description_limit);
+            }
+        }
+        Value::Array(values) => {
+            for value in values {
+                compact_dynamic_schema(value, description_limit);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn strip_schema_descriptions(value: &mut Value) -> bool {
+    match value {
+        Value::Object(object) => {
+            let removed = object.remove("description").is_some();
+            object.values_mut().fold(removed, |removed, value| {
+                strip_schema_descriptions(value) || removed
+            })
+        }
+        Value::Array(values) => values.iter_mut().fold(false, |removed, value| {
+            strip_schema_descriptions(value) || removed
+        }),
+        _ => false,
+    }
+}
+
+fn dynamic_tools_bytes(tools: &[ToolDefinition]) -> usize {
+    tools.iter().fold(0_usize, |total, tool| {
+        total.saturating_add(serde_json::to_vec(tool).map_or(0, |encoded| encoded.len()))
+    })
 }
 
 fn is_skill_rule(rule: &pb::CursorRule) -> bool {
@@ -586,6 +804,279 @@ fn xml(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mcp_context_descriptors_do_not_inline_input_schemas() {
+        let context = pb::RequestContext {
+            mcp_meta_tool_options: Some(pb::McpMetaToolOptions {
+                enabled: true,
+                mcp_descriptors: vec![pb::McpDescriptor {
+                    server_identifier: "docs".into(),
+                    server_name: "Documentation".into(),
+                    tools: vec![pb::McpToolDescriptor {
+                        tool_name: "search".into(),
+                        description: Some("Search documentation".into()),
+                        input_schema_json: Some(
+                            r#"{"type":"object","properties":{"query":{"type":"string"}}}"#.into(),
+                        ),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+            }),
+            ..Default::default()
+        };
+
+        let compiled = compile_context(&context, "today");
+
+        assert!(compiled.contains("Documentation"));
+        assert!(compiled.contains("search"));
+        assert!(compiled.contains("Search documentation"));
+        assert!(!compiled.contains("<input_schema>"));
+        assert!(!compiled.contains("\"properties\""));
+    }
+
+    #[test]
+    fn large_mcp_catalog_is_bounded_and_points_to_lazy_discovery() {
+        let descriptor = pb::McpDescriptor {
+            server_identifier: "large-server".into(),
+            server_name: "Large server".into(),
+            tools: (0..256)
+                .map(|index| pb::McpToolDescriptor {
+                    tool_name: format!("tool_{index:03}"),
+                    description: Some("description ".repeat(1_000)),
+                    input_schema_json: Some(
+                        r#"{"type":"object","properties":{"query":{"type":"string"}}}"#.into(),
+                    ),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let context = pb::RequestContext {
+            mcp_meta_tool_options: Some(pb::McpMetaToolOptions {
+                enabled: true,
+                mcp_descriptors: vec![descriptor],
+            }),
+            ..Default::default()
+        };
+
+        let compiled = compile_context(&context, "today");
+
+        assert!(
+            compiled.len() <= 32 * 1024,
+            "MCP request context was {} bytes",
+            compiled.len()
+        );
+        assert!(compiled.contains("GetMcpTools"));
+        assert!(compiled.contains("omitted"));
+        assert!(!compiled.contains("\"properties\""));
+    }
+
+    #[test]
+    fn only_mcp_tools_with_a_generic_route_are_lazy_loaded() {
+        let definition = |name: &str, provider_identifier: &str, tool_name: &str| {
+            let wire = pb::McpToolDefinition {
+                name: name.into(),
+                provider_identifier: provider_identifier.into(),
+                tool_name: tool_name.into(),
+                description: format!("{name} description"),
+                input_schema_json: Some(r#"{"type":"object"}"#.into()),
+                ..Default::default()
+            };
+            let prompt = ToolDefinition {
+                name: name.into(),
+                description: wire.description.clone(),
+                parameters: serde_json::json!({"type": "object"}),
+            };
+            (name.into(), (wire, prompt))
+        };
+        let dynamic = BTreeMap::from([
+            definition("docs-search", "docs", "search"),
+            definition("documentation-search", "Documentation", "search"),
+            definition("local-command", "Local", "command"),
+        ]);
+        let context = pb::RequestContext {
+            mcp_meta_tool_options: Some(pb::McpMetaToolOptions {
+                enabled: true,
+                mcp_descriptors: vec![pb::McpDescriptor {
+                    server_name: "Documentation".into(),
+                    server_identifier: "docs".into(),
+                    tools: vec![pb::McpToolDescriptor {
+                        tool_name: "search".into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+            }),
+            ..Default::default()
+        };
+
+        let tools = prompt_dynamic_mcp_tools(&dynamic, &context, Some(128_000));
+
+        assert_eq!(
+            tools
+                .iter()
+                .map(|tool| tool.name.as_str())
+                .collect::<Vec<_>>(),
+            ["local-command"]
+        );
+    }
+
+    #[test]
+    fn unmatched_provider_keeps_dynamic_schema_even_if_tool_name_is_unique() {
+        let wire = pb::McpToolDefinition {
+            name: "opaque-provider_lookup".into(),
+            provider_identifier: "opaque-provider".into(),
+            tool_name: "lookup".into(),
+            description: "Lookup a record".into(),
+            input_schema_json: Some(
+                r#"{"type":"object","properties":{"id":{"type":"string"}}}"#.into(),
+            ),
+            ..Default::default()
+        };
+        let dynamic = BTreeMap::from([(
+            wire.name.clone(),
+            (
+                wire,
+                ToolDefinition {
+                    name: "opaque-provider_lookup".into(),
+                    description: "Lookup a record".into(),
+                    parameters: serde_json::json!({
+                        "type": "object",
+                        "properties": { "id": { "type": "string" } }
+                    }),
+                },
+            ),
+        )]);
+        let context = pb::RequestContext {
+            mcp_meta_tool_options: Some(pb::McpMetaToolOptions {
+                enabled: true,
+                mcp_descriptors: vec![pb::McpDescriptor {
+                    server_name: "Records".into(),
+                    server_identifier: "records-server".into(),
+                    tools: vec![pb::McpToolDescriptor {
+                        tool_name: "lookup".into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
+            }),
+            ..Default::default()
+        };
+
+        let prompt_tools = prompt_dynamic_mcp_tools(&dynamic, &context, Some(128_000));
+
+        assert_eq!(prompt_tools.len(), 1);
+        assert_eq!(prompt_tools[0].name, "opaque-provider_lookup");
+        assert_eq!(
+            prompt_tools[0].parameters["properties"]["id"]["type"],
+            "string"
+        );
+    }
+
+    #[test]
+    fn duplicate_tool_names_are_not_lazily_routed_without_an_identifier_match() {
+        let wire = pb::McpToolDefinition {
+            name: "opaque-provider_search".into(),
+            provider_identifier: "opaque-provider".into(),
+            tool_name: "search".into(),
+            description: "Search".into(),
+            input_schema_json: Some(r#"{"type":"object"}"#.into()),
+            ..Default::default()
+        };
+        let dynamic = BTreeMap::from([(
+            wire.name.clone(),
+            (
+                wire,
+                ToolDefinition {
+                    name: "opaque-provider_search".into(),
+                    description: "Search".into(),
+                    parameters: serde_json::json!({"type": "object"}),
+                },
+            ),
+        )]);
+        let context = pb::RequestContext {
+            mcp_meta_tool_options: Some(pb::McpMetaToolOptions {
+                enabled: true,
+                mcp_descriptors: ["docs", "code"]
+                    .into_iter()
+                    .map(|server_identifier| pb::McpDescriptor {
+                        server_name: format!("{server_identifier} server"),
+                        server_identifier: server_identifier.into(),
+                        tools: vec![pb::McpToolDescriptor {
+                            tool_name: "search".into(),
+                            ..Default::default()
+                        }],
+                        ..Default::default()
+                    })
+                    .collect(),
+            }),
+            ..Default::default()
+        };
+
+        let prompt_tools = prompt_dynamic_mcp_tools(&dynamic, &context, Some(128_000));
+
+        assert_eq!(prompt_tools.len(), 1);
+        assert_eq!(prompt_tools[0].name, "opaque-provider_search");
+    }
+
+    #[test]
+    fn oversized_dynamic_mcp_catalog_keeps_tools_within_prompt_budget() {
+        let dynamic = (0..211)
+            .map(|index| {
+                let name = format!("server_{index:03}_tool");
+                let wire = pb::McpToolDefinition {
+                    name: name.clone(),
+                    provider_identifier: format!("server_{index:03}"),
+                    tool_name: "tool".into(),
+                    description: "Tool description. ".repeat(80),
+                    input_schema_json: None,
+                    ..Default::default()
+                };
+                let properties = (0..24)
+                    .map(|field| {
+                        (
+                            format!("field_{field:02}"),
+                            serde_json::json!({
+                                "type": "string",
+                                "description": "Parameter description. ".repeat(40)
+                            }),
+                        )
+                    })
+                    .collect::<serde_json::Map<_, _>>();
+                let prompt = ToolDefinition {
+                    name: name.clone(),
+                    description: wire.description.clone(),
+                    parameters: serde_json::json!({
+                        "type": "object",
+                        "properties": properties,
+                        "required": ["field_00"]
+                    }),
+                };
+                (name, (wire, prompt))
+            })
+            .collect::<BTreeMap<_, _>>();
+
+        let prompt_tools =
+            prompt_dynamic_mcp_tools(&dynamic, &pb::RequestContext::default(), Some(128_000));
+
+        let prompt_bytes = prompt_tools
+            .iter()
+            .map(|tool| serde_json::to_vec(tool).unwrap().len())
+            .sum::<usize>();
+        assert_eq!(prompt_tools.len(), 211);
+        assert!(prompt_bytes <= dynamic_tool_prompt_budget(Some(128_000)));
+        assert!(prompt_tools
+            .iter()
+            .all(|tool| tool.parameters["type"] == "object"));
+        assert!(prompt_tools
+            .iter()
+            .any(|tool| tool.name == "server_000_tool"));
+        assert!(prompt_tools
+            .iter()
+            .any(|tool| tool.name == "server_210_tool"));
+    }
 
     fn rule(content: &str) -> pb::CursorRule {
         pb::CursorRule {

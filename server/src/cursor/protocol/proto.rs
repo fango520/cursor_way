@@ -6,6 +6,12 @@ pub mod agent {
     }
 }
 
+pub mod run_inference {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/cursor.runinference.v1.rs"));
+    }
+}
+
 pub mod aiserver {
     pub mod v1 {
         #[derive(Clone, PartialEq, ::prost::Message)]

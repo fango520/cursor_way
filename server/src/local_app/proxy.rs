@@ -7,25 +7,27 @@ use hudsucker::{
     rustls::crypto::aws_lc_rs,
     Body, HttpContext, HttpHandler, Proxy, RequestOrResponse,
 };
-use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
+use tokio::{net::TcpListener, task::JoinHandle};
+use tokio_util::sync::CancellationToken;
 
 use parking_lot::RwLock;
 
 use crate::{
     api::cursor::proxy::{CAPTURE_REQUEST_ID_HEADER, UPSTREAM_URL_HEADER},
     cursor::services::tab::is_tab_path,
+    cursor::TransportRegistry,
     local_app::{CursorCaptureDiagnostics, CursorCaptureStage},
     store::TabMode,
     Error, Result,
 };
 
-use super::ca::LoadedCa;
+use super::{ca::LoadedCa, run_inference_ws};
 
 #[derive(Default)]
 pub struct ProxyRuntime {
     url: Option<String>,
     port: Option<u16>,
-    stop: Option<oneshot::Sender<()>>,
+    stop: Option<CancellationToken>,
     task: Option<JoinHandle<()>>,
 }
 
@@ -51,13 +53,15 @@ impl ProxyRuntime {
         requested_port: u16,
         tab_mode: Arc<RwLock<TabMode>>,
         capture: CursorCaptureDiagnostics,
+        registry: TransportRegistry,
     ) -> Result<(String, u16)> {
         if let Some(url) = self.url() {
             return Ok((url, self.port.unwrap_or_default()));
         }
         let listener = bind_proxy_listener(requested_port).await?;
         let address = listener.local_addr()?;
-        let (stop, done) = oneshot::channel();
+        let stop = CancellationToken::new();
+        let shutdown = stop.clone();
         let authority = RcgenAuthority::new(ca.issuer, 1_000, aws_lc_rs::default_provider());
         let proxy = Proxy::builder()
             .with_listener(listener)
@@ -67,12 +71,12 @@ impl ProxyRuntime {
                 backend,
                 tab_mode,
                 capture,
+                registry,
+                shutdown: stop.clone(),
                 connect_host: None,
                 response_request: None,
             })
-            .with_graceful_shutdown(async move {
-                let _ = done.await;
-            })
+            .with_graceful_shutdown(shutdown.cancelled_owned())
             .build()
             .map_err(|error| Error::Store(format!("build Cursor proxy: {error}")))?;
         self.stop = Some(stop);
@@ -88,7 +92,7 @@ impl ProxyRuntime {
 
     pub async fn stop(&mut self) {
         if let Some(stop) = self.stop.take() {
-            let _ = stop.send(());
+            stop.cancel();
         }
         if let Some(task) = self.task.take() {
             let _ = tokio::time::timeout(std::time::Duration::from_secs(5), task).await;
@@ -115,6 +119,8 @@ struct CursorRelay {
     backend: SocketAddr,
     tab_mode: Arc<RwLock<TabMode>>,
     capture: CursorCaptureDiagnostics,
+    registry: TransportRegistry,
+    shutdown: CancellationToken,
     connect_host: Option<String>,
     response_request: Option<CapturedRequest>,
 }
@@ -155,6 +161,25 @@ impl HttpHandler for CursorRelay {
         }
 
         if let Some(host) = host.filter(|host| is_cursor_host(host)) {
+            if run_inference_ws::matches(&request) {
+                let response = run_inference_ws::upgrade(
+                    &mut request,
+                    self.registry.clone(),
+                    self.shutdown.clone(),
+                );
+                self.capture.record(
+                    CursorCaptureStage::ProxyResponse,
+                    None,
+                    original.host(),
+                    Some(Method::GET.as_str()),
+                    Some(run_inference_ws::PATH),
+                    Some("local_run_inference"),
+                    Some(response.status().as_u16()),
+                    None,
+                    None,
+                );
+                return response.into();
+            }
             let tab_mode = *self.tab_mode.read();
             let route = if should_route_locally(original.path(), tab_mode) {
                 "local_backend"
@@ -384,3 +409,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "run_inference_test.rs"]
+mod run_inference_test;

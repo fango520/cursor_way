@@ -32,6 +32,9 @@ pub(crate) const TOOL_REFUSAL_MARKER: &str = "[upstream-tool-refusal]";
 pub(crate) const TOOL_REFUSAL_MESSAGE: &str =
     "The upstream model refused this tool turn. No tools were executed.";
 pub(crate) const UPSTREAM_RELAY_FAILURE_MESSAGE: &str = "The model relay rejected this request. Check the relay's upstream details or request log for the actual cause. If it says the request exceeds the supported size, reduce the number or resolution of images, or switch to a model with a larger request limit.";
+pub(crate) const AUTHENTICATION_ERROR_TITLE: &str = "上游拒绝了模型请求的身份验证";
+pub(crate) const AUTHENTICATION_ERROR_HELP: &str =
+    "请核对当前模型配置中的 API 密钥，再到 Cursor Way 的「模型测试」中选择该模型并重试。";
 
 pub(crate) fn request_too_large_error(label: &str) -> crate::Error {
     crate::Error::Provider(format!(
@@ -61,6 +64,7 @@ pub(crate) fn is_terminal_provider_error_message(message: &str) -> bool {
     message.contains(REQUEST_TOO_LARGE_MARKER)
         || message.contains(UPSTREAM_RELAY_FAILURE_MARKER)
         || message.contains(TOOL_REFUSAL_MARKER)
+        || message.starts_with(AUTHENTICATION_ERROR_TITLE)
         || is_html_error_page(message)
 }
 

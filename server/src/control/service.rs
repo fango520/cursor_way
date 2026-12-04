@@ -151,9 +151,10 @@ impl ControlService {
         plugins: PluginRegistry,
         clients: crate::network::NetworkClients,
         license: LicenseService,
+        cursor_harness: CursorHarness,
     ) -> Result<Self> {
         Ok(Self {
-            cursor_harness: CursorHarness::new(store.clone())?,
+            cursor_harness,
             store,
             provider,
             plugin_runtime,

@@ -1,0 +1,603 @@
+use std::{
+    collections::VecDeque,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+use futures_util::{stream, SinkExt, StreamExt};
+use hudsucker::{
+    rustls::{ClientConfig, RootCertStore},
+    tokio_tungstenite::{
+        client_async_tls_with_config,
+        tungstenite::{client::IntoClientRequest, Message as WsMessage},
+        Connector, MaybeTlsStream, WebSocketStream,
+    },
+};
+use prost::Message;
+use serde_json::json;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream},
+    time::timeout,
+};
+
+use super::*;
+use crate::cursor::protocol::proto::run_inference::v1::{
+    self as ri, agent_web_socket_client_frame::Frame as ClientFrame,
+    agent_web_socket_server_frame::Frame as ServerFrame, inference_core_message::Content,
+    inference_stream_response::Response as Reply, run_inference_client_message::Message as Client,
+    run_inference_server_message::Message as Server,
+};
+use crate::{
+    cursor::prompting::{PromptAssets, PromptCompiler},
+    model::{ModelInvocation, ProjectedContent, Role},
+    provider::{FinishReason, ModelEvent, Provider, ProviderStream},
+    store::Store,
+    Error,
+};
+
+const PROTOCOL: &str = "cursor-run-inference-preconnect-v1";
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+#[derive(Default)]
+struct ScriptedProvider {
+    responses: Mutex<VecDeque<Option<Vec<crate::Result<ModelEvent>>>>>,
+    calls: Mutex<Vec<(ModelInvocation, CancellationToken)>>,
+}
+
+impl Provider for ScriptedProvider {
+    fn stream(&self, invocation: ModelInvocation, token: CancellationToken) -> ProviderStream {
+        self.calls.lock().unwrap().push((invocation, token));
+        match self
+            .responses
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("scripted provider call")
+        {
+            Some(events) => Box::pin(stream::iter(events)),
+            None => Box::pin(stream::pending()),
+        }
+    }
+}
+
+#[tokio::test]
+async fn websocket_negotiates_the_run_inference_subprotocol() {
+    let (mut proxy, socket, _) = start(Arc::new(ScriptedProvider::default())).await;
+    drop(socket);
+    proxy.stop().await;
+}
+
+#[tokio::test]
+async fn websocket_tool_round_preserves_history_and_routes_indexed_deltas() {
+    use ModelEvent::*;
+    let replay = crate::model::ProviderReplayState {
+        provider_kind: "test".into(),
+        value: json!({"opaque": "provider state"}),
+    };
+    let provider = Arc::new(ScriptedProvider::default());
+    provider.responses.lock().unwrap().extend([
+        Some(
+            vec![
+                ThinkingDelta("Checking tools".into()),
+                ProviderReplayState(replay.clone()),
+                ToolCallStart {
+                    index: 3,
+                    call_id: "call-a".into(),
+                    name: "weather".into(),
+                },
+                ToolCallStart {
+                    index: 8,
+                    call_id: "call-b".into(),
+                    name: "time".into(),
+                },
+                ToolCallArgumentsDelta {
+                    index: 8,
+                    delta: r#"{"city":"Oslo"}"#.into(),
+                },
+                ToolCallArgumentsDelta {
+                    index: 3,
+                    delta: r#"{"city":"Tokyo"}"#.into(),
+                },
+                ToolCallEnd { index: 3 },
+                ToolCallEnd { index: 8 },
+                Done(FinishReason::ToolUse),
+            ]
+            .into_iter()
+            .map(Ok)
+            .collect(),
+        ),
+        Some(vec![
+            Ok(TextDelta("Both results are ready.".into())),
+            Ok(Done(FinishReason::Stop)),
+        ]),
+    ]);
+    let (mut proxy, mut socket, model_id) = start(provider.clone()).await;
+    open_run(&mut socket, "tool-run", &model_id).await;
+    let instructions = core(
+        ri::InferenceMessageRole::System,
+        "Answer using the results.",
+    );
+    let user = core(
+        ri::InferenceMessageRole::User,
+        "Check Tokyo weather and Oslo time.",
+    );
+    send_inner(
+        &mut socket,
+        "tool-run",
+        1,
+        Client::InvokeModel(invoke("first", vec![instructions.clone(), user.clone()])),
+    )
+    .await;
+    let (replies, first_end) = invocation(&mut socket, "tool-run", "first").await;
+    assert!(first_end.error.is_none());
+    assert!(matches!(replies.first(), Some(Reply::InvocationId(_))));
+    let redacted_data = replies
+        .iter()
+        .find_map(|reply| match reply {
+            Reply::ThinkingPart(part) => part.redacted_data.clone(),
+            _ => None,
+        })
+        .unwrap();
+    let tools: Vec<_> = replies
+        .iter()
+        .filter_map(|reply| match reply {
+            Reply::ToolCallPart(part) if part.is_complete => Some(part),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tools.len(), 2);
+    assert_eq!(tools[0].tool_index, Some(3));
+    assert_eq!(tools[0].tool_call_id, "call-a");
+    assert_eq!(tools[0].args, r#"{"city":"Tokyo"}"#);
+    assert_eq!(tools[1].tool_index, Some(8));
+    assert_eq!(tools[1].tool_call_id, "call-b");
+    assert_eq!(tools[1].args, r#"{"city":"Oslo"}"#);
+    assert!(replies
+        .iter()
+        .any(|reply| matches!(reply, Reply::ToolCallPart(part)
+        if part.tool_index == Some(8) && !part.is_complete && part.tool_name.is_empty()
+            && part.args == r#"{"city":"Oslo"}"#)));
+
+    let assistant = ri::InferenceCoreMessage {
+        role: ri::InferenceMessageRole::Assistant as i32,
+        reasoning_parts: vec![ri::InferenceReasoningPart {
+            is_redacted: true,
+            redacted_data: Some(redacted_data),
+            ..Default::default()
+        }],
+        tool_calls: tools
+            .iter()
+            .map(|tool| ri::InferenceToolCall {
+                tool_call_id: tool.tool_call_id.clone(),
+                tool_name: tool.tool_name.clone(),
+                raw_tool_call_args: Some(tool.args.clone()),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let weather = result("call-a", "weather", "Sunny");
+    let results = ri::InferenceCoreMessage {
+        role: ri::InferenceMessageRole::Tool as i32,
+        content: Some(Content::ToolContent(ri::InferenceToolResultContent {
+            parts: vec![weather.clone(), weather, result("call-b", "time", "Noon")],
+        })),
+        ..Default::default()
+    };
+    let second = Client::InvokeModel(invoke(
+        "second",
+        vec![instructions, user, assistant, results],
+    ));
+    // Repeated sequence or repeated invocation IDs must not call the provider again.
+    send_inner(&mut socket, "tool-run", 2, second.clone()).await;
+    send_inner(&mut socket, "tool-run", 2, second.clone()).await;
+    send_inner(&mut socket, "tool-run", 3, second).await;
+    send(
+        &mut socket,
+        ClientFrame::HalfClose(ri::AgentWebSocketRunControl {
+            run_id: "tool-run".into(),
+        }),
+    )
+    .await;
+    let (replies, second_end) = invocation(&mut socket, "tool-run", "second").await;
+    assert!(second_end.error.is_none());
+    assert!(replies
+        .iter()
+        .any(|reply| matches!(reply, Reply::TextPart(part)
+        if part.text == "Both results are ready.")));
+    assert!(!replies.iter().any(|reply| matches!(reply, Reply::Error(_))));
+    assert_run_end(&mut socket, "tool-run", "0").await;
+    {
+        let calls = provider.calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        let (first, second) = (&calls[0].0, &calls[1].0);
+        assert!(first.use_conversation_cache_key && second.use_conversation_cache_key);
+        assert_eq!(first.conversation_id, "conversation-tool-run");
+        assert_eq!(first.conversation_id, second.conversation_id);
+        assert_eq!(first.request.prompt, second.request.prompt);
+        assert!(second.request.history.starts_with(&first.request.history));
+        assert_eq!(second.request.history.len(), 4);
+        let history = &second.request.history[1..];
+        assert!(matches!(&history[0].content, ProjectedContent::Assistant {
+            calls, replay_state: Some(state), ..
+        } if calls.len() == 2 && state == &replay));
+        assert!(
+            matches!(&history[1].content, ProjectedContent::ToolResult(value)
+            if value.call_id == "call-a" && value.content == "Sunny")
+        );
+        assert!(
+            matches!(&history[2].content, ProjectedContent::ToolResult(value)
+            if value.call_id == "call-b" && value.content == "Noon")
+        );
+        assert_eq!(history[1].role, Role::Tool);
+    }
+    drop(socket);
+    proxy.stop().await;
+}
+
+#[tokio::test]
+async fn websocket_cancels_one_invocation_and_disconnect_cancels_the_others() {
+    let provider = Arc::new(ScriptedProvider::default());
+    provider.responses.lock().unwrap().extend([None, None]);
+    let (mut proxy, mut socket, model_id) = start(provider.clone()).await;
+    for run_id in ["one", "two"] {
+        open_run(&mut socket, run_id, &model_id).await;
+        send_inner(
+            &mut socket,
+            run_id,
+            1,
+            Client::InvokeModel(invoke(
+                run_id,
+                vec![core(ri::InferenceMessageRole::User, run_id)],
+            )),
+        )
+        .await;
+        assert!(matches!(
+            next_inner(&mut socket, run_id).await,
+            Server::InvocationResponse(_)
+        ));
+    }
+    let (one, two) = {
+        let calls = provider.calls.lock().unwrap();
+        (calls[0].1.clone(), calls[1].1.clone())
+    };
+    send_inner(
+        &mut socket,
+        "one",
+        2,
+        Client::CancelInvocation(ri::RunInferenceCancelInvocation {
+            invocation_id: "one".into(),
+        }),
+    )
+    .await;
+    let (_, cancelled) = invocation(&mut socket, "one", "one").await;
+    assert_eq!(cancelled.error.unwrap().code, 1);
+    assert!(one.is_cancelled());
+    assert!(!two.is_cancelled());
+    send_inner(
+        &mut socket,
+        "two",
+        2,
+        Client::ClientHeartbeat(ri::RunInferenceClientHeartbeat {}),
+    )
+    .await;
+    assert!(matches!(
+        next_inner(&mut socket, "two").await,
+        Server::Heartbeat(_)
+    ));
+    drop(socket);
+    timeout(Duration::from_secs(4), two.cancelled())
+        .await
+        .unwrap();
+    proxy.stop().await;
+}
+
+#[tokio::test]
+async fn websocket_reports_context_and_upstream_size_errors_in_chinese() {
+    let provider = Arc::new(ScriptedProvider::default());
+    provider.responses.lock().unwrap().extend([
+        Some(vec![Err(Error::Provider("context_length_exceeded".into()))]),
+        Some(vec![Err(crate::provider::request_too_large_error(
+            "provider",
+        ))]),
+    ]);
+    let (mut proxy, mut socket, model_id) = start(provider).await;
+    open_run(&mut socket, "errors", &model_id).await;
+    for (i, expected) in ["新建对话", "减少截图数量"].into_iter().enumerate() {
+        let id = format!("error-{i}");
+        send_inner(
+            &mut socket,
+            "errors",
+            i as u64 + 1,
+            Client::InvokeModel(invoke(
+                &id,
+                vec![core(ri::InferenceMessageRole::User, "A long request")],
+            )),
+        )
+        .await;
+        let (replies, end) = invocation(&mut socket, "errors", &id).await;
+        assert!(replies
+            .iter()
+            .any(|reply| matches!(reply, Reply::Error(error)
+            if error.message.contains(expected) && error.is_input_token_limit_error == (i == 0))));
+        assert!(end.error.unwrap().message.contains(expected));
+    }
+    send_inner(
+        &mut socket,
+        "errors",
+        3,
+        Client::FinishRun(ri::RunInferenceFinishRun { aborted: false }),
+    )
+    .await;
+    assert_run_end(&mut socket, "errors", "0").await;
+    drop(socket);
+    proxy.stop().await;
+}
+
+async fn start(provider: Arc<ScriptedProvider>) -> (ProxyRuntime, Socket, String) {
+    let mut proxy = ProxyRuntime::default();
+    let backend = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let store = Store::connect("sqlite::memory:").await.unwrap();
+    let model = serde_json::from_value(json!({
+        "display_name": "RunInference test",
+        "type": "openai",
+        "base_url": "http://127.0.0.1:1",
+        "api_key": "test",
+        "tooltip_data": "Local test model",
+        "model_id": "test-model"
+    }))
+    .unwrap();
+    let model_id = store.create_model(&model).await.unwrap().model_hash;
+    let registry = TransportRegistry::new(
+        store,
+        provider,
+        PromptCompiler::new(PromptAssets::embedded().unwrap()),
+    );
+    let (ca, client_tls) = test_ca();
+    let (_, proxy_port) = proxy
+        .start(
+            backend.local_addr().unwrap(),
+            ca,
+            0,
+            Arc::new(RwLock::new(TabMode::default())),
+            Default::default(),
+            registry,
+        )
+        .await
+        .unwrap();
+    let mut socket = connect_socket(proxy_port, client_tls).await;
+    send(
+        &mut socket,
+        ClientFrame::Hello(ri::AgentWebSocketHello {
+            protocol_version: 1,
+        }),
+    )
+    .await;
+    let Some(ServerFrame::Hello(hello)) = recv(&mut socket).await.frame else {
+        panic!("expected server hello");
+    };
+    assert_eq!(hello.protocol_version, 1);
+    (proxy, socket, model_id)
+}
+
+fn test_ca() -> (LoadedCa, Arc<ClientConfig>) {
+    let mut params = rcgen::CertificateParams::new(Vec::<String>::new()).unwrap();
+    params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+    let key = rcgen::KeyPair::generate().unwrap();
+    let mut roots = RootCertStore::empty();
+    roots
+        .add(params.self_signed(&key).unwrap().der().clone())
+        .unwrap();
+    let tls = ClientConfig::builder_with_provider(Arc::new(aws_lc_rs::default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    (
+        LoadedCa {
+            issuer: rcgen::Issuer::new(params, key),
+        },
+        Arc::new(tls),
+    )
+}
+
+async fn connect_socket(proxy_port: u16, tls: Arc<ClientConfig>) -> Socket {
+    let mut tcp = TcpStream::connect(("127.0.0.1", proxy_port)).await.unwrap();
+    tcp.write_all(b"CONNECT api2.cursor.sh:443 HTTP/1.1\r\nHost: api2.cursor.sh:443\r\n\r\n")
+        .await
+        .unwrap();
+    let mut headers = Vec::new();
+    timeout(Duration::from_secs(4), async {
+        while !headers.ends_with(b"\r\n\r\n") {
+            headers.push(tcp.read_u8().await.unwrap());
+        }
+    })
+    .await
+    .unwrap();
+    assert!(headers.starts_with(b"HTTP/1.1 200"));
+
+    let mut request = "wss://api2.cursor.sh/agent/v1/run"
+        .into_client_request()
+        .unwrap();
+    request.headers_mut().insert(
+        "sec-websocket-protocol",
+        format!("unrelated, {PROTOCOL}").parse().unwrap(),
+    );
+    let (socket, response) = timeout(
+        Duration::from_secs(4),
+        client_async_tls_with_config(request, tcp, None, Some(Connector::Rustls(tls))),
+    )
+    .await
+    .unwrap()
+    .expect("expected the local proxy to negotiate RunInference");
+    assert_eq!(response.headers()["sec-websocket-protocol"], PROTOCOL);
+    socket
+}
+
+async fn send(socket: &mut Socket, frame: ClientFrame) {
+    socket
+        .send(WsMessage::Binary(
+            ri::AgentWebSocketClientFrame { frame: Some(frame) }
+                .encode_to_vec()
+                .into(),
+        ))
+        .await
+        .unwrap();
+}
+
+async fn recv(socket: &mut Socket) -> ri::AgentWebSocketServerFrame {
+    let message = timeout(Duration::from_secs(4), socket.next())
+        .await
+        .unwrap()
+        .expect("socket ended")
+        .unwrap();
+    let WsMessage::Binary(data) = message else {
+        panic!("expected binary server frame");
+    };
+    ri::AgentWebSocketServerFrame::decode(data).unwrap()
+}
+
+async fn open_run(socket: &mut Socket, id: &str, model_id: &str) {
+    let identity = ri::AgentWebSocketRunIdentity {
+        run_id: id.into(),
+        request_id: format!("request-{id}"),
+    };
+    send(
+        socket,
+        ClientFrame::RunStart(ri::AgentWebSocketRunStart {
+            identity: Some(identity.clone()),
+        }),
+    )
+    .await;
+    match recv(socket).await.frame.unwrap() {
+        ServerFrame::RunAccepted(ready) => assert_eq!(ready.identity, Some(identity)),
+        frame => panic!("expected run accepted; received {frame:?}"),
+    }
+    send_inner(
+        socket,
+        id,
+        0,
+        Client::RunRequest(ri::RunInferenceRunRequest {
+            conversation_id: format!("conversation-{id}"),
+            requested_model: Some(ri::InferenceRequestedModel {
+                model_id: model_id.into(),
+                ..Default::default()
+            }),
+        }),
+    )
+    .await;
+    let (sequence, Server::RunReady(ready)) = next_message(socket, id).await else {
+        panic!("expected RunReady");
+    };
+    assert_eq!(sequence, 0);
+    assert_eq!(ready.resolved_model.unwrap().model_id, model_id);
+}
+
+async fn send_inner(socket: &mut Socket, run_id: &str, sequence: u64, message: Client) {
+    send(
+        socket,
+        ClientFrame::ClientMessage(ri::AgentWebSocketClientMessage {
+            run_id: run_id.into(),
+            sequence,
+            message: ri::RunInferenceClientMessage {
+                message: Some(message),
+            }
+            .encode_to_vec(),
+        }),
+    )
+    .await;
+}
+
+async fn next_message(socket: &mut Socket, run_id: &str) -> (u64, Server) {
+    let ServerFrame::ServerMessage(message) = recv(socket).await.frame.unwrap() else {
+        panic!("expected RunInference server message");
+    };
+    assert_eq!(message.run_id, run_id);
+    let inner = ri::RunInferenceServerMessage::decode(message.message.as_slice()).unwrap();
+    (message.sequence, inner.message.unwrap())
+}
+
+async fn next_inner(socket: &mut Socket, run_id: &str) -> Server {
+    next_message(socket, run_id).await.1
+}
+
+async fn invocation(
+    socket: &mut Socket,
+    run_id: &str,
+    id: &str,
+) -> (Vec<Reply>, ri::RunInferenceInvocationEnd) {
+    let mut replies = Vec::new();
+    let mut sequence = None;
+    loop {
+        let (next, message) = next_message(socket, run_id).await;
+        if let Some(previous) = sequence {
+            assert_eq!(next, previous + 1);
+        }
+        sequence = Some(next);
+        match message {
+            Server::InvocationResponse(reply) => {
+                assert_eq!(reply.invocation_id, id);
+                replies.push(reply.response.unwrap().response.unwrap());
+            }
+            Server::InvocationEnd(end) => {
+                assert_eq!(end.invocation_id, id);
+                return (replies, end);
+            }
+            other => panic!("unexpected frame {other:?}"),
+        }
+    }
+}
+
+async fn assert_run_end(socket: &mut Socket, id: &str, status: &str) {
+    let ServerFrame::RunEnd(end) = recv(socket).await.frame.unwrap() else {
+        panic!("expected RunEnd");
+    };
+    assert_eq!(end.identity.unwrap().run_id, id);
+    assert_eq!(
+        end.trailers
+            .iter()
+            .find(|header| header.name == "grpc-status")
+            .unwrap()
+            .value,
+        status
+    );
+}
+
+fn invoke(id: &str, messages: Vec<ri::InferenceCoreMessage>) -> ri::RunInferenceInvokeModel {
+    ri::RunInferenceInvokeModel {
+        invocation_id: id.into(),
+        request: Some(ri::InferenceStreamRequest {
+            messages,
+            tools: ["weather", "time"]
+                .into_iter()
+                .map(|name| ri::InferenceAgentTool {
+                    name: name.into(),
+                    description: format!("Look up {name}"),
+                    ..Default::default()
+                })
+                .collect(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+fn core(role: ri::InferenceMessageRole, text: &str) -> ri::InferenceCoreMessage {
+    ri::InferenceCoreMessage {
+        role: role as i32,
+        content: Some(Content::Text(text.into())),
+        ..Default::default()
+    }
+}
+
+fn result(id: &str, name: &str, value: &str) -> ri::InferenceToolResultPart {
+    ri::InferenceToolResultPart {
+        tool_call_id: id.into(),
+        tool_name: name.into(),
+        result: Some(prost_types::Value {
+            kind: Some(prost_types::value::Kind::StringValue(value.into())),
+        }),
+        ..Default::default()
+    }
+}

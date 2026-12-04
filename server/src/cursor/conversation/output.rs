@@ -1081,7 +1081,7 @@ pub(crate) fn finish_failed(handle: &TransportHandle, error: &Error) -> Result<(
     Ok(())
 }
 
-fn model_error_details(
+pub(crate) fn model_error_details(
     error: &Error,
 ) -> Option<crate::cursor::protocol::proto::aiserver::v1::CustomErrorDetails> {
     const PAYLOAD: (&str, &str, bool) = (
@@ -1100,6 +1100,15 @@ fn model_error_details(
         true,
     );
     let (title, detail, retryable) = match error {
+        Error::Provider(message)
+            if message.starts_with(crate::provider::AUTHENTICATION_ERROR_TITLE) =>
+        {
+            (
+                "上游身份验证失败（HTTP 401）",
+                crate::provider::AUTHENTICATION_ERROR_HELP,
+                false,
+            )
+        }
         Error::Provider(message) if crate::provider::is_request_too_large_error(error)
             || crate::run::is_request_payload_overflow(message) =>
         {
@@ -1213,6 +1222,22 @@ mod tests {
         assert!(details.detail.contains("调用记录"));
         assert_eq!(details.is_retryable, Some(true));
         assert_eq!(details.should_show_immediate_error, Some(false));
+    }
+
+    #[test]
+    fn model_authentication_failure_shows_key_guidance_without_retrying() {
+        let error = Error::Provider(format!(
+            "{}（HTTP 401）。{}",
+            crate::provider::AUTHENTICATION_ERROR_TITLE,
+            crate::provider::AUTHENTICATION_ERROR_HELP
+        ));
+        let details = model_error_details(&error).unwrap();
+
+        assert!(details.title.contains("HTTP 401"));
+        assert!(details.detail.contains("API 密钥"));
+        assert!(details.detail.contains("模型测试"));
+        assert_eq!(details.is_retryable, Some(false));
+        assert_eq!(details.should_show_immediate_error, Some(true));
     }
 
     #[test]

@@ -4,6 +4,7 @@ mod ca;
 mod capture;
 mod process;
 mod proxy;
+mod run_inference_ws;
 mod run_mode;
 mod settings;
 
@@ -14,6 +15,8 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 use crate::{
+    cursor::TransportRegistry,
+    license::LicenseService,
     store::{Store, TabMode, TabSettings},
     Error, Result,
 };
@@ -89,6 +92,7 @@ pub struct CursorHarness {
 
 struct Inner {
     store: Store,
+    registry: TransportRegistry,
     ca: CaManager,
     ca_initialization: Mutex<()>,
     backend_addr: RwLock<Option<SocketAddr>>,
@@ -99,10 +103,11 @@ struct Inner {
 }
 
 impl CursorHarness {
-    pub fn new(store: Store) -> Result<Self> {
+    pub fn new(store: Store, registry: TransportRegistry) -> Result<Self> {
         Ok(Self {
             inner: Arc::new(Inner {
                 store,
+                registry,
                 ca: CaManager::managed()?,
                 ca_initialization: Mutex::new(()),
                 backend_addr: RwLock::new(None),
@@ -116,6 +121,21 @@ impl CursorHarness {
 
     pub fn set_backend_addr(&self, addr: SocketAddr) {
         *self.inner.backend_addr.write() = Some(addr);
+    }
+
+    pub(crate) async fn stop_before_logout(&self, license: &LicenseService) {
+        let harness = Arc::downgrade(&self.inner);
+        license
+            .set_before_logout_hook(move || {
+                let harness = harness.upgrade().map(|inner| CursorHarness { inner });
+                Box::pin(async move {
+                    if let Some(harness) = harness {
+                        harness.set_enabled(false, false).await?;
+                    }
+                    Ok(())
+                })
+            })
+            .await;
     }
 
     pub async fn proxy_port(&self) -> Option<u16> {
@@ -270,6 +290,7 @@ impl CursorHarness {
                 requested_port,
                 self.inner.tab_mode.clone(),
                 self.inner.capture.clone(),
+                self.inner.registry.clone(),
             )
             .await?;
         if let Err(error) = self.inner.store.set_proxy_port(actual_port).await {

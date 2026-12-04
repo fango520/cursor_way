@@ -691,10 +691,40 @@ fn analyze_cursor_communication(
             );
         }
 
+        let proxy_response =
+            proxy_result.filter(|event| event.stage == CursorCaptureStage::ProxyResponse);
+        if let Some(response) = proxy_response.filter(|event| event.status == Some(401)) {
+            let backend_401 = backend_result.filter(|event| {
+                event.stage == CursorCaptureStage::BackendResponse && event.status == Some(401)
+            });
+            let backend_route = backend_401.and_then(|event| event.route.as_deref());
+            let direct_tab = request.route.as_deref() == Some("tab_direct")
+                && response.route.as_deref() == Some("tab_direct");
+            let (cause, suggestion) = match (backend_route, direct_tab) {
+                (Some("cursor_upstream"), _) | (None, true) => (
+                    "Cursor 上游返回身份验证失败",
+                    "请在 Cursor 中退出账号并重新登录，发送一条测试消息后再运行网络检测。",
+                ),
+                (Some("internal_service"), _) => (
+                    "配置的上游服务返回身份验证失败",
+                    "请检查对应上游服务的授权配置，再发送一条测试消息。",
+                ),
+                _ => (
+                    "本次请求未通过身份验证，暂时无法确认来源",
+                    "请先确认 Cursor 已登录。使用自配模型时，可在 Cursor Way 的「模型测试」中选择当前模型，按测试结果核对 API 密钥。",
+                ),
+            };
+            let elapsed = backend_401.map(elapsed_suffix).unwrap_or_default();
+            return item(
+                "warning",
+                format!("Cursor 与软件的通信正常。{cause}（HTTP 401）{elapsed}。"),
+                suggestion.into(),
+                request_steps,
+            );
+        }
+
         if request.route.as_deref() == Some("tab_direct") {
-            if let Some(response) = proxy_result
-                .filter(|event| matches!(event.stage, CursorCaptureStage::ProxyResponse))
-            {
+            if let Some(response) = proxy_response {
                 let status = response.status.unwrap_or_default();
                 return item(
                     if status >= 400 { "warning" } else { "success" },
@@ -718,9 +748,7 @@ fn analyze_cursor_communication(
             );
         }
 
-        if let Some(response) =
-            proxy_result.filter(|event| matches!(event.stage, CursorCaptureStage::ProxyResponse))
-        {
+        if let Some(response) = proxy_response {
             let status = response.status.unwrap_or_default();
             if status >= 400 {
                 return item(
@@ -1116,6 +1144,92 @@ mod tests {
             .steps
             .iter()
             .all(|step| !step.detail.contains("api2.cursor.sh")));
+    }
+
+    #[test]
+    fn explains_cursor_401_using_the_matching_response_route() {
+        let now = chrono::Utc::now().timestamp_millis();
+        let cases = [
+            (
+                "local_backend",
+                Some("cursor_upstream"),
+                401,
+                true,
+                "Cursor 上游",
+                "重新登录",
+            ),
+            (
+                "local_backend",
+                Some("internal_service"),
+                401,
+                true,
+                "配置的上游服务",
+                "授权配置",
+            ),
+            ("tab_direct", None, 401, true, "Cursor 上游", "重新登录"),
+            (
+                "local_backend",
+                None,
+                401,
+                true,
+                "暂时无法确认来源",
+                "模型测试",
+            ),
+            (
+                "local_backend",
+                Some("cursor_upstream"),
+                401,
+                false,
+                "暂时无法确认来源",
+                "模型测试",
+            ),
+            (
+                "local_backend",
+                Some("cursor_upstream"),
+                200,
+                true,
+                "暂时无法确认来源",
+                "模型测试",
+            ),
+        ];
+
+        for (route, backend_route, backend_status, same_request, cause, advice) in cases {
+            let mut events = vec![event(
+                now - 2,
+                CursorCaptureStage::DecryptedRequest,
+                Some(route),
+                None,
+                None,
+            )];
+            if let Some(backend_route) = backend_route {
+                let mut backend = event(
+                    now - 1,
+                    CursorCaptureStage::BackendResponse,
+                    Some(backend_route),
+                    Some(backend_status),
+                    None,
+                );
+                if !same_request {
+                    backend.request_id = Some("another-request".into());
+                }
+                events.push(backend);
+            }
+            events.push(event(
+                now,
+                CursorCaptureStage::ProxyResponse,
+                Some(route),
+                Some(401),
+                None,
+            ));
+
+            let result = analyze_cursor_communication(CursorCaptureSnapshot { events }, true);
+
+            assert_eq!(result.status, "warning");
+            assert!(result.detail.contains("Cursor 与软件的通信正常"));
+            assert!(result.detail.contains("HTTP 401"));
+            assert!(result.detail.contains(cause), "{}", result.detail);
+            assert!(result.suggestion.contains(advice), "{}", result.suggestion);
+        }
     }
 
     #[test]

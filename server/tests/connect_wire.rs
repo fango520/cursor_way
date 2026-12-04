@@ -94,6 +94,29 @@ fn captured_kv_ack_hex_decodes_as_agent_client_message() {
     ));
 }
 
+#[test]
+fn bidi_append_decodes_binary_and_hex_payloads() {
+    let message = pb::AgentClientMessage {
+        message: Some(pb::agent_client_message::Message::ClientHeartbeat(
+            Default::default(),
+        )),
+    };
+    let payload = message.encode_to_vec();
+    let mut request = ai::BidiAppendRequest {
+        request_id: Some(ai::BidiRequestId {
+            request_id: "wire-test".into(),
+        }),
+        append_seqno: 1,
+        data_binary: payload.clone(),
+        ..Default::default()
+    };
+    assert_eq!(cursor::bidi::decode(&request).unwrap().message, message);
+
+    request.data_binary.clear();
+    request.data = hex::encode(payload);
+    assert_eq!(cursor::bidi::decode(&request).unwrap().message, message);
+}
+
 #[tokio::test]
 async fn bidi_append_gzip_body_is_decompressed_before_protobuf_decode() {
     let (_directory, store) = fixtures::temp_store().await;

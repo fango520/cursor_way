@@ -4,7 +4,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{Error, Result};
 
-use super::CallRecorder;
+use super::{CallRecorder, AUTHENTICATION_ERROR_HELP, AUTHENTICATION_ERROR_TITLE};
 
 #[derive(Debug)]
 pub(crate) enum Attempt {
@@ -42,6 +42,11 @@ where
         return Ok(Attempt::Response(response));
     }
     let status = response.status();
+    if status == reqwest::StatusCode::UNAUTHORIZED {
+        return Err(Error::Provider(format!(
+            "{AUTHENTICATION_ERROR_TITLE}（HTTP 401）。{AUTHENTICATION_ERROR_HELP}"
+        )));
+    }
     if status == reqwest::StatusCode::PAYLOAD_TOO_LARGE {
         return Err(super::request_too_large_error(label));
     }
@@ -96,6 +101,25 @@ mod tests {
         assert!(
             matches!(error, Error::Provider(message) if message.contains("503") && message.contains("down"))
         );
+    }
+
+    #[tokio::test]
+    async fn http_401_prompts_for_the_model_key_even_if_the_error_body_is_generic() {
+        let body = r#"{"error":{"type":"upstream_error","message":"opaque upstream failure"}}"#;
+        let response = format!(
+            "HTTP/1.1 401 Unauthorized\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        let url = server_response(response.into_bytes()).await;
+        let client = reqwest::Client::new();
+        let error = send_once("test", || client.get(&url), &CancellationToken::new(), None)
+            .await
+            .unwrap_err();
+
+        assert!(super::super::is_terminal_provider_error(&error));
+        assert!(matches!(error, Error::Provider(message)
+            if message.contains("HTTP 401") && message.contains("API 密钥")
+                && !message.contains("opaque upstream failure")));
     }
 
     #[tokio::test]

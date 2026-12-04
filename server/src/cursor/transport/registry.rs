@@ -36,6 +36,7 @@ struct RegistryInner {
     upstream: Mutex<HashMap<String, u64>>,
     route_changed: Notify,
     store: Store,
+    provider: Arc<dyn Provider>,
     traces: CursorTraceService,
     web_cache: WebCache,
     plugins: Option<PluginRegistry>,
@@ -144,12 +145,13 @@ impl TransportRegistry {
                 traces: CursorTraceService::new(store.clone()),
                 conversations: ConversationRegistry::new(
                     store.clone(),
-                    provider,
+                    provider.clone(),
                     compiler,
                     web_cache.clone(),
                     local_rules_dir,
                 ),
                 store,
+                provider,
                 web_cache,
                 plugins,
                 license,
@@ -159,6 +161,10 @@ impl TransportRegistry {
 
     pub fn store(&self) -> &Store {
         &self.inner.store
+    }
+
+    pub(crate) fn provider(&self) -> &dyn Provider {
+        self.inner.provider.as_ref()
     }
 
     pub fn trace(

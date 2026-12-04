@@ -72,15 +72,10 @@ impl App {
             plugins,
             clients.clone(),
             license.clone(),
+            CursorHarness::new(store.clone(), registry.clone())?,
         )?;
         let harness = control.cursor_harness().clone();
-        let shutdown_harness = harness.clone();
-        license
-            .set_before_logout_hook(move || {
-                let harness = shutdown_harness.clone();
-                Box::pin(async move { harness.set_enabled(false, false).await.map(|_| ()) })
-            })
-            .await;
+        harness.stop_before_logout(&license).await;
         let mut router = api::router(registry.clone(), clients, harness.capture_diagnostics())?;
         router = match &config.console {
             Some(ConsoleSource::Directory(directory)) => {

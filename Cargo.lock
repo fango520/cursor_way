@@ -1188,6 +1188,7 @@ dependencies = [
  "futures-util",
  "hex",
  "hudsucker",
+ "hyper-tungstenite",
  "image",
  "include_dir",
  "json5",

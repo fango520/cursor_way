@@ -1,0 +1,266 @@
+syntax = "proto3";
+
+// Wire subset described by GGboya/cursor-byok (027f82be) and
+// bargino/cursor-byok (29eb51ef). See the repository MIT license.
+package cursor.runinference.v1;
+
+import "google/protobuf/struct.proto";
+
+message AgentWebSocketHello {
+  int32 protocol_version = 1;
+}
+message AgentWebSocketRunIdentity {
+  string run_id = 1;
+  string request_id = 2;
+}
+message AgentWebSocketHeader {
+  string name = 1;
+  string value = 2;
+}
+message AgentWebSocketRunStart {
+  AgentWebSocketRunIdentity identity = 1;
+}
+message AgentWebSocketClientMessage {
+  string run_id = 1;
+  uint64 sequence = 2;
+  bytes message = 3;
+}
+message AgentWebSocketRunControl {
+  string run_id = 1;
+}
+message AgentWebSocketClientFrame {
+  oneof frame {
+    AgentWebSocketHello hello = 1;
+    AgentWebSocketRunStart run_start = 2;
+    AgentWebSocketClientMessage client_message = 3;
+    AgentWebSocketRunControl half_close = 4;
+    AgentWebSocketRunControl cancel_run = 5;
+  }
+}
+message AgentWebSocketRunAccepted {
+  AgentWebSocketRunIdentity identity = 1;
+}
+message AgentWebSocketServerMessage {
+  string run_id = 1;
+  uint64 sequence = 2;
+  bytes message = 3;
+}
+message AgentWebSocketRunEnd {
+  AgentWebSocketRunIdentity identity = 1;
+  repeated AgentWebSocketHeader trailers = 2;
+}
+message AgentWebSocketServerFrame {
+  oneof frame {
+    AgentWebSocketHello hello = 1;
+    AgentWebSocketRunAccepted run_accepted = 2;
+    AgentWebSocketServerMessage server_message = 3;
+    AgentWebSocketRunEnd run_end = 4;
+  }
+}
+
+message InferenceModelParameterValue {
+  string id = 1;
+  string value = 2;
+}
+message InferenceRequestedModel {
+  string model_id = 1;
+  bool max_mode = 2;
+  repeated InferenceModelParameterValue parameters = 3;
+  bool built_in_model = 4;
+}
+message RunInferenceRunRequest {
+  string conversation_id = 1;
+  InferenceRequestedModel requested_model = 3;
+}
+message RunInferenceInvokeModel {
+  string invocation_id = 1;
+  InferenceStreamRequest request = 2;
+  optional bytes delta_base = 5;
+  optional bytes compressed_request = 7;
+}
+message RunInferenceCancelInvocation {
+  string invocation_id = 1;
+}
+message RunInferenceFinishRun {
+  bool aborted = 1;
+}
+message RunInferenceClientHeartbeat {}
+message RunInferenceClientMessage {
+  oneof message {
+    RunInferenceRunRequest run_request = 1;
+    RunInferenceInvokeModel invoke_model = 2;
+    RunInferenceCancelInvocation cancel_invocation = 3;
+    RunInferenceFinishRun finish_run = 4;
+    RunInferenceClientHeartbeat client_heartbeat = 5;
+  }
+}
+
+message InferenceStreamRequest {
+  repeated InferenceCoreMessage messages = 1;
+  repeated InferenceAgentTool tools = 2;
+  repeated bytes provider_defined_tools = 3;
+  optional InferenceModelConfig model_config = 4;
+  optional string model_id = 5;
+  optional InferenceRequestedModel requested_model = 7;
+  optional string conversation_id = 8;
+}
+message InferenceModelConfig {
+  optional int32 max_tokens = 1;
+}
+message InferenceAgentTool {
+  string name = 1;
+  string description = 2;
+  google.protobuf.Struct parameters = 3;
+}
+enum InferenceMessageRole {
+  INFERENCE_MESSAGE_ROLE_UNSPECIFIED = 0;
+  INFERENCE_MESSAGE_ROLE_USER = 1;
+  INFERENCE_MESSAGE_ROLE_ASSISTANT = 2;
+  INFERENCE_MESSAGE_ROLE_TOOL = 3;
+  INFERENCE_MESSAGE_ROLE_SYSTEM = 4;
+}
+message InferenceCoreMessage {
+  InferenceMessageRole role = 1;
+  oneof content {
+    string text = 2;
+    InferenceContentParts parts = 3;
+    InferenceToolResultContent tool_content = 6;
+  }
+  repeated InferenceToolCall tool_calls = 4;
+  repeated InferenceReasoningPart reasoning_parts = 7;
+  repeated string assistant_text_parts = 17;
+}
+message InferenceContentParts {
+  repeated InferenceContentPart parts = 1;
+}
+message InferenceContentPart {
+  oneof part {
+    InferenceTextPart text = 1;
+    InferenceImagePart image = 2;
+    InferenceFilePart file = 3;
+  }
+}
+message InferenceTextPart {
+  string text = 1;
+}
+message InferenceImagePart {
+  string data = 1;
+  optional string mime_type = 2;
+}
+message InferenceFilePart {
+  string data = 1;
+  string media_type = 2;
+  optional string filename = 3;
+}
+message InferenceToolCall {
+  string tool_call_id = 1;
+  string tool_name = 2;
+  google.protobuf.Struct args = 3;
+  optional string raw_tool_call_args = 4;
+}
+message InferenceToolResultContent {
+  repeated InferenceToolResultPart parts = 1;
+}
+message InferenceToolResultPart {
+  string tool_call_id = 1;
+  string tool_name = 2;
+  google.protobuf.Value result = 3;
+  bool is_error = 4;
+  repeated InferenceContentPart experimental_content = 5;
+  optional bool cursor_tool_call_is_error = 7;
+}
+message InferenceReasoningPart {
+  bool is_redacted = 1;
+  string text = 2;
+  optional string redacted_data = 4;
+}
+
+message RunInferenceHeartbeat {}
+message RunInferenceRunReady {
+  InferenceRequestedModel resolved_model = 1;
+  optional string routed_model_display_name = 3;
+  RunInferencePromptModelMetadata prompt_model_metadata = 4;
+  bool accepts_client_heartbeat = 7;
+  bool accepts_aborted_finish = 13;
+}
+message RunInferencePromptModelMetadata {
+  string vendor = 1;
+  string prompt_version = 2;
+  optional int32 agent_token_limit = 32;
+  string self_identity_name = 44;
+}
+message RunInferenceInvocationResponse {
+  string invocation_id = 1;
+  InferenceStreamResponse response = 2;
+}
+message RunInferenceInvocationEnd {
+  string invocation_id = 1;
+  RunInferenceInvocationError error = 2;
+}
+message RunInferenceInvocationError {
+  int32 code = 1;
+  string message = 2;
+  repeated RunInferenceErrorDetail details = 3;
+}
+message RunInferenceErrorDetail {
+  string type = 1;
+  bytes value = 2;
+}
+message RunInferenceServerMessage {
+  oneof message {
+    RunInferenceHeartbeat heartbeat = 1;
+    RunInferenceRunReady run_ready = 2;
+    RunInferenceInvocationResponse invocation_response = 3;
+    RunInferenceInvocationEnd invocation_end = 4;
+  }
+}
+message InferenceStreamResponse {
+  oneof response {
+    InferenceTextStreamPart text_part = 1;
+    InferenceToolCallStreamPart tool_call_part = 2;
+    InferenceExtendedUsageInfo extended_usage = 5;
+    InferenceInvocationIdInfo invocation_id = 7;
+    InferenceStreamError error = 8;
+    InferenceThinkingStreamPart thinking_part = 9;
+  }
+}
+message InferenceInvocationIdInfo {
+  string invocation_id = 1;
+}
+message InferenceTextStreamPart {
+  string text = 1;
+  bool is_final = 2;
+}
+message InferenceToolCallStreamPart {
+  string tool_call_id = 1;
+  string tool_name = 2;
+  string args = 3;
+  bool is_complete = 4;
+  optional int32 tool_index = 5;
+}
+message InferenceExtendedUsageInfo {
+  int32 input_tokens = 1;
+  int32 output_tokens = 2;
+  int32 cache_read_tokens = 3;
+  int32 cache_write_tokens = 4;
+  int32 max_tokens = 5;
+  optional int32 reasoning_tokens = 6;
+}
+enum InferenceStreamErrorType {
+  INFERENCE_STREAM_ERROR_TYPE_UNSPECIFIED = 0;
+  INFERENCE_STREAM_ERROR_TYPE_UNKNOWN = 1;
+  INFERENCE_STREAM_ERROR_TYPE_INPUT_TOKEN_LIMIT = 2;
+  INFERENCE_STREAM_ERROR_TYPE_OUTPUT_TOKEN_LIMIT = 3;
+}
+message InferenceStreamError {
+  string message = 1;
+  string code = 2;
+  bool is_input_token_limit_error = 3;
+  bool is_output_token_limit_error = 4;
+  InferenceStreamErrorType error_type = 5;
+}
+message InferenceThinkingStreamPart {
+  string text = 1;
+  bool is_final = 3;
+  optional string redacted_data = 6;
+}

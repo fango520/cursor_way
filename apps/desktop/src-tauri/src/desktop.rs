@@ -322,6 +322,7 @@ pub fn run() -> ExitCode {
         }))
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
         .setup(move |app| {
             if !is_flatpak_runtime() {
                 app.handle().plugin(tauri_plugin_autostart::init(

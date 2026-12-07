@@ -26,6 +26,7 @@ const ORIGINAL_PREFIX: &str = "# Cursor Way disabled original: ";
 
 type ApiError = (StatusCode, String);
 type ApiResult<T> = std::result::Result<Json<T>, ApiError>;
+type ManagedHostAddresses = (Option<IpAddr>, Option<IpAddr>);
 
 #[derive(Debug, Clone, Serialize)]
 pub(crate) struct HostsStatus {
@@ -325,10 +326,10 @@ fn parse_hosts_status(content: &str) -> (bool, Option<IpAddr>, Option<IpAddr>) {
             continue;
         }
         if let Some((ip, domains)) = parse_active_mapping(line) {
-            if domains.iter().any(|domain| *domain == PRIMARY_DOMAIN) {
+            if domains.contains(&PRIMARY_DOMAIN) {
                 primary = Some(ip);
             }
-            if domains.iter().any(|domain| *domain == SECONDARY_DOMAIN) {
+            if domains.contains(&SECONDARY_DOMAIN) {
                 secondary = Some(ip);
             }
         }
@@ -337,7 +338,7 @@ fn parse_hosts_status(content: &str) -> (bool, Option<IpAddr>, Option<IpAddr>) {
     (active, primary, secondary)
 }
 
-fn strip_managed_block(content: &str) -> (Vec<String>, Option<(Option<IpAddr>, Option<IpAddr>)>) {
+fn strip_managed_block(content: &str) -> (Vec<String>, Option<ManagedHostAddresses>) {
     let mut output = Vec::new();
     let mut managed_license_ip = None;
     let mut managed_model_ip = None;
@@ -373,10 +374,10 @@ fn strip_managed_block(content: &str) -> (Vec<String>, Option<(Option<IpAddr>, O
             continue;
         }
         if let Some((ip, domains)) = parse_active_mapping(trimmed) {
-            if domains.iter().any(|domain| *domain == PRIMARY_DOMAIN) {
+            if domains.contains(&PRIMARY_DOMAIN) {
                 managed_license_ip = Some(ip);
             }
-            if domains.iter().any(|domain| *domain == SECONDARY_DOMAIN) {
+            if domains.contains(&SECONDARY_DOMAIN) {
                 managed_model_ip = Some(ip);
             }
         }

@@ -229,23 +229,18 @@ jobs:
         env:
           PLATFORM: ${{ matrix.platform }}
         run: |
-          python - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          info = {
-              "version": os.environ["VERSION"],
-              "platform": os.environ["PLATFORM"],
-              "commit": os.environ["GITHUB_SHA"],
-              "branch": os.environ["GITHUB_REF_NAME"],
-              "run_id": os.environ["GITHUB_RUN_ID"],
-              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
-          }
-          Path("artifact/BUILD-INFO.json").write_text(
-              json.dumps(info, indent=2) + "\n", encoding="utf-8"
-          )
-          PY
+          node <<'NODE'
+          const fs = require("node:fs");
+          const info = {
+            version: process.env.VERSION,
+            platform: process.env.PLATFORM,
+            commit: process.env.GITHUB_SHA,
+            branch: process.env.GITHUB_REF_NAME,
+            run_id: process.env.GITHUB_RUN_ID,
+            run_attempt: process.env.GITHUB_RUN_ATTEMPT,
+          };
+          fs.writeFileSync("artifact/BUILD-INFO.json", JSON.stringify(info, null, 2) + "\n");
+          NODE
 
       - uses: actions/upload-artifact@v4
         with:

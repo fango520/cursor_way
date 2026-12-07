@@ -28,6 +28,7 @@
     "allow-pick-config-file-save",
     "allow-copy-license-code",
     "clipboard-manager:allow-write-text",
-    "autostart:default"
+    "autostart:default",
+    "process:allow-exit"
   ]
 }

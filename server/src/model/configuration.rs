@@ -116,6 +116,7 @@ pub struct ModelConfigInput {
     #[serde(default = "empty_object")]
     pub anthropic_extra_params: serde_json::Value,
     pub context_window_tokens: Option<u64>,
+    pub max_request_bytes: Option<u64>,
     pub max_completion_tokens: Option<u64>,
     pub anthropic_max_tokens: Option<u64>,
     #[serde(default)]
@@ -145,6 +146,7 @@ pub struct ModelConfig {
     pub anthropic_extra_params_enabled: bool,
     pub anthropic_extra_params: serde_json::Value,
     pub context_window_tokens: Option<u64>,
+    pub max_request_bytes: Option<u64>,
     pub max_completion_tokens: Option<u64>,
     pub anthropic_max_tokens: Option<u64>,
     pub anthropic_thinking_effort: Option<String>,
@@ -214,6 +216,20 @@ impl ModelConfig {
     }
 }
 
+pub(crate) fn effective_request_byte_limit(
+    model_type: ModelType,
+    model_id: &str,
+    configured_limit: Option<u64>,
+) -> Option<u64> {
+    // Leave room for the upstream to wrap the serialized Sonnet 4.5 request.
+    const SONNET_45_REQUEST_BYTE_LIMIT: u64 = 300 * 1024;
+    if model_type == ModelType::Anthropic && model_id == "claude-sonnet-4.5" {
+        let configured_limit = configured_limit.unwrap_or(SONNET_45_REQUEST_BYTE_LIMIT);
+        return Some(configured_limit.min(SONNET_45_REQUEST_BYTE_LIMIT));
+    }
+    configured_limit
+}
+
 pub fn normalize_model_input(input: &ModelConfigInput) -> Result<ModelConfigInput> {
     let display_name = required(&input.display_name, "model display name")?;
     let group_name = input
@@ -276,6 +292,7 @@ pub fn normalize_model_input(input: &ModelConfigInput) -> Result<ModelConfigInpu
             empty_object()
         },
         context_window_tokens: positive(input.context_window_tokens, "context window")?,
+        max_request_bytes: positive(input.max_request_bytes, "request byte limit")?,
         max_completion_tokens: positive(input.max_completion_tokens, "max completion tokens")?,
         anthropic_max_tokens: positive(input.anthropic_max_tokens, "Anthropic max tokens")?,
         anthropic_thinking_effort,

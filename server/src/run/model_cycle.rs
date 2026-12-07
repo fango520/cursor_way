@@ -28,8 +28,15 @@ pub struct ModelCycleFailure {
     pub failure: RunFailure,
     pub partial_text: String,
     pub partial_reasoning: String,
+    pub started_tool: bool,
     pub usage: Option<Usage>,
     pub retryable: bool,
+}
+
+impl ModelCycleFailure {
+    pub fn has_partial_output(&self) -> bool {
+        self.started_tool || !self.partial_text.is_empty() || !self.partial_reasoning.is_empty()
+    }
 }
 
 struct OpenTool {
@@ -67,6 +74,7 @@ pub async fn consume_model_cycle(
                     text,
                     reasoning,
                     usage,
+                    !tools.is_empty(),
                 ));
             }
         };
@@ -78,6 +86,7 @@ pub async fn consume_model_cycle(
                     text,
                     reasoning,
                     usage,
+                    !tools.is_empty(),
                 ));
             }
             break;
@@ -85,7 +94,13 @@ pub async fn consume_model_cycle(
         let event = match next {
             Ok(event) => event,
             Err(error) => {
-                return Err(failure(error.into(), text, reasoning, usage));
+                return Err(failure(
+                    error.into(),
+                    text,
+                    reasoning,
+                    usage,
+                    !tools.is_empty(),
+                ))
             }
         };
         if finish.is_some() {
@@ -94,6 +109,7 @@ pub async fn consume_model_cycle(
                 text,
                 reasoning,
                 usage,
+                !tools.is_empty(),
             ));
         }
         let result = match event {
@@ -172,6 +188,7 @@ pub async fn consume_model_cycle(
                         text,
                         reasoning,
                         usage,
+                        !tools.is_empty(),
                     ));
                 };
                 match tools.entry(index) {
@@ -261,6 +278,7 @@ pub async fn consume_model_cycle(
                         text,
                         reasoning,
                         usage,
+                        !tools.is_empty(),
                     ));
                 } else {
                     Ok(())
@@ -286,6 +304,7 @@ pub async fn consume_model_cycle(
                 text,
                 reasoning,
                 usage,
+                !tools.is_empty(),
             ));
         }
     }
@@ -296,6 +315,7 @@ pub async fn consume_model_cycle(
             text,
             reasoning,
             usage,
+            !tools.is_empty(),
         ));
     };
     let calls = tools
@@ -308,6 +328,7 @@ pub async fn consume_model_cycle(
             text,
             reasoning,
             usage,
+            !calls.is_empty(),
         ));
     }
     let has_tool_calls = !calls.is_empty();
@@ -317,6 +338,7 @@ pub async fn consume_model_cycle(
             text,
             reasoning,
             usage,
+            has_tool_calls,
         ));
     }
     let model_call_id = model_call_id.ok_or_else(|| {
@@ -325,6 +347,7 @@ pub async fn consume_model_cycle(
             text.clone(),
             reasoning.clone(),
             usage,
+            has_tool_calls,
         )
     })?;
     Ok(ModelCycleResult {
@@ -372,6 +395,7 @@ fn failure(
     partial_text: String,
     partial_reasoning: String,
     usage: Option<Usage>,
+    started_tool: bool,
 ) -> Box<ModelCycleFailure> {
     let retryable = match &failure {
         RunFailure::Protocol(_) => true,
@@ -388,6 +412,7 @@ fn failure(
         failure,
         partial_text,
         partial_reasoning,
+        started_tool,
         usage,
         retryable,
     })
@@ -413,11 +438,13 @@ fn terminal_failure(
     partial_text: String,
     partial_reasoning: String,
     usage: Option<Usage>,
+    started_tool: bool,
 ) -> Box<ModelCycleFailure> {
     Box::new(ModelCycleFailure {
         failure,
         partial_text,
         partial_reasoning,
+        started_tool,
         usage,
         retryable: false,
     })
@@ -513,6 +540,7 @@ mod tests {
             String::new(),
             String::new(),
             None,
+            false,
         );
         assert!(result.retryable);
         let timeout = failure(
@@ -520,6 +548,7 @@ mod tests {
             String::new(),
             String::new(),
             None,
+            false,
         );
         assert!(timeout.retryable);
     }
@@ -538,6 +567,7 @@ mod tests {
             String::new(),
             String::new(),
             None,
+            false,
         );
         assert!(!too_long.retryable);
         let unauthorized = failure(
@@ -545,6 +575,7 @@ mod tests {
             String::new(),
             String::new(),
             None,
+            false,
         );
         assert!(!unauthorized.retryable);
         let oversized = failure(
@@ -554,6 +585,7 @@ mod tests {
             String::new(),
             String::new(),
             None,
+            false,
         );
         assert!(!oversized.retryable);
         // A status-looking number inside the body is not a status code.
@@ -562,6 +594,7 @@ mod tests {
             String::new(),
             String::new(),
             None,
+            false,
         );
         assert!(body_number.retryable);
     }

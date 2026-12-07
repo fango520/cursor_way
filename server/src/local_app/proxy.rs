@@ -16,7 +16,7 @@ use crate::{
     api::cursor::proxy::{CAPTURE_REQUEST_ID_HEADER, UPSTREAM_URL_HEADER},
     cursor::services::tab::is_tab_path,
     cursor::TransportRegistry,
-    local_app::{CursorCaptureDiagnostics, CursorCaptureStage},
+    local_app::{CursorCaptureDiagnostics, CursorCaptureFields, CursorCaptureStage},
     store::TabMode,
     Error, Result,
 };
@@ -147,14 +147,11 @@ impl HttpHandler for CursorRelay {
                 self.connect_host = Some(host.to_owned());
                 self.capture.record(
                     CursorCaptureStage::ConnectReceived,
-                    None,
-                    Some(host),
-                    Some(Method::CONNECT.as_str()),
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
+                    CursorCaptureFields {
+                        host: Some(host),
+                        method: Some(Method::CONNECT.as_str()),
+                        ..Default::default()
+                    },
                 );
             }
             return request.into();
@@ -162,21 +159,31 @@ impl HttpHandler for CursorRelay {
 
         if let Some(host) = host.filter(|host| is_cursor_host(host)) {
             if run_inference_ws::matches(&request) {
+                let request_id = uuid::Uuid::new_v4().to_string();
+                let host = host.to_owned();
+                let capture_fields = CursorCaptureFields {
+                    request_id: Some(&request_id),
+                    host: Some(&host),
+                    method: Some(Method::GET.as_str()),
+                    path: Some(run_inference_ws::PATH),
+                    route: Some("local_run_inference"),
+                    ..Default::default()
+                };
+                self.capture
+                    .record(CursorCaptureStage::DecryptedRequest, capture_fields);
                 let response = run_inference_ws::upgrade(
                     &mut request,
                     self.registry.clone(),
                     self.shutdown.clone(),
+                    self.capture.clone(),
+                    request_id.clone(),
                 );
                 self.capture.record(
                     CursorCaptureStage::ProxyResponse,
-                    None,
-                    original.host(),
-                    Some(Method::GET.as_str()),
-                    Some(run_inference_ws::PATH),
-                    Some("local_run_inference"),
-                    Some(response.status().as_u16()),
-                    None,
-                    None,
+                    CursorCaptureFields {
+                        status: Some(response.status().as_u16()),
+                        ..capture_fields
+                    },
                 );
                 return response.into();
             }
@@ -197,14 +204,14 @@ impl HttpHandler for CursorRelay {
             };
             self.capture.record(
                 CursorCaptureStage::DecryptedRequest,
-                Some(&request_id),
-                Some(host),
-                Some(request.method().as_str()),
-                Some(&path),
-                Some(route),
-                None,
-                None,
-                None,
+                CursorCaptureFields {
+                    request_id: Some(&request_id),
+                    host: Some(host),
+                    method: Some(request.method().as_str()),
+                    path: Some(&path),
+                    route: Some(route),
+                    ..Default::default()
+                },
             );
             if route == "local_backend" {
                 request.headers_mut().insert(
@@ -238,14 +245,12 @@ impl HttpHandler for CursorRelay {
             self.connect_host = Some(host.to_owned());
             self.capture.record(
                 CursorCaptureStage::ConnectInterception,
-                None,
-                Some(host),
-                Some(Method::CONNECT.as_str()),
-                None,
-                Some("intercepted"),
-                None,
-                None,
-                None,
+                CursorCaptureFields {
+                    host: Some(host),
+                    method: Some(Method::CONNECT.as_str()),
+                    route: Some("intercepted"),
+                    ..Default::default()
+                },
             );
         }
         intercept
@@ -264,19 +269,18 @@ impl HttpHandler for CursorRelay {
         if cursor_connection {
             self.capture.record(
                 CursorCaptureStage::TlsClientHello,
-                None,
-                sni.filter(|host| is_cursor_host(host))
-                    .or(connect_host.filter(|host| is_cursor_host(host))),
-                None,
-                None,
-                Some(if intercept { "intercepted" } else { "tunneled" }),
-                None,
-                Some(if sni.is_some() {
-                    "sni_received"
-                } else {
-                    "sni_missing"
-                }),
-                None,
+                CursorCaptureFields {
+                    host: sni
+                        .filter(|host| is_cursor_host(host))
+                        .or(connect_host.filter(|host| is_cursor_host(host))),
+                    route: Some(if intercept { "intercepted" } else { "tunneled" }),
+                    detail: Some(if sni.is_some() {
+                        "sni_received"
+                    } else {
+                        "sni_missing"
+                    }),
+                    ..Default::default()
+                },
             );
         }
         intercept
@@ -290,14 +294,15 @@ impl HttpHandler for CursorRelay {
         if let Some(request) = &self.response_request {
             self.capture.record(
                 CursorCaptureStage::ProxyResponse,
-                Some(&request.request_id),
-                Some(&request.host),
-                Some(&request.method),
-                Some(&request.path),
-                Some(request.route),
-                Some(response.status().as_u16()),
-                None,
-                None,
+                CursorCaptureFields {
+                    request_id: Some(&request.request_id),
+                    host: Some(&request.host),
+                    method: Some(&request.method),
+                    path: Some(&request.path),
+                    route: Some(request.route),
+                    status: Some(response.status().as_u16()),
+                    ..Default::default()
+                },
             );
         }
         response
@@ -311,14 +316,16 @@ impl HttpHandler for CursorRelay {
         if let Some(request) = &self.response_request {
             self.capture.record(
                 CursorCaptureStage::ProxyError,
-                Some(&request.request_id),
-                Some(&request.host),
-                Some(&request.method),
-                Some(&request.path),
-                Some(request.route),
-                Some(StatusCode::BAD_GATEWAY.as_u16()),
-                Some("proxy_forward"),
-                None,
+                CursorCaptureFields {
+                    request_id: Some(&request.request_id),
+                    host: Some(&request.host),
+                    method: Some(&request.method),
+                    path: Some(&request.path),
+                    route: Some(request.route),
+                    status: Some(StatusCode::BAD_GATEWAY.as_u16()),
+                    detail: Some("proxy_forward"),
+                    ..Default::default()
+                },
             );
         }
         Response::builder()

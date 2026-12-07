@@ -187,6 +187,7 @@ fn model_input(model: LegacyModel) -> Result<ModelConfigInput> {
             &model.anthropic_extra_params_json,
         )?,
         context_window_tokens: positive(model.context_window_tokens),
+        max_request_bytes: None,
         max_completion_tokens: positive(model.max_completion_tokens),
         anthropic_max_tokens: positive(model.anthropic_max_tokens),
         anthropic_thinking_effort: optional_string(model.anthropic_thinking_effort),

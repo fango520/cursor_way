@@ -23,6 +23,7 @@ export interface Model {
   anthropic_extra_params_enabled: boolean;
   anthropic_extra_params: Record<string, unknown>;
   context_window_tokens: number | null;
+  max_request_bytes: number | null;
   max_completion_tokens: number | null;
   anthropic_max_tokens: number | null;
   anthropic_thinking_effort: string | null;
@@ -50,6 +51,7 @@ export interface ModelInput {
   anthropic_extra_params_enabled: boolean;
   anthropic_extra_params: Record<string, unknown>;
   context_window_tokens: number | null;
+  max_request_bytes: number | null;
   max_completion_tokens: number | null;
   anthropic_max_tokens: number | null;
   anthropic_thinking_effort: string | null;

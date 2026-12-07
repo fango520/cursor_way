@@ -171,6 +171,7 @@ impl ConversationOutput {
         let mut context_tokens = None::<u64>;
         let mut ready = VecDeque::new();
         let mut presentation = StepBuffer::default();
+        let mut before_compaction_retry = None;
 
         loop {
             if self.superseded.is_cancelled() {
@@ -258,20 +259,18 @@ impl ConversationOutput {
                     RunEvent::AutoCompactionCompleted => {
                         self.handle.emit(&events::summary_completed())?;
                     }
+                    RunEvent::CompactionRetryStarted => {
+                        before_compaction_retry = Some(presentation.boundary());
+                    }
                     RunEvent::CycleInterrupted => {
+                        before_compaction_retry = None;
                         response_text.clear();
                         response_thinking.clear();
                         calls.clear();
                         streams.clear();
                         presentation.discard_model_output();
                     }
-                    RunEvent::ModelAttemptFailed { attempt, message } => {
-                        tracing::warn!(
-                            run_id = %self.run.run_id(),
-                            attempt,
-                            %message,
-                            "retrying model call from current checkpoint"
-                        );
+                    RunEvent::ModelAttemptFailed => {
                         presentation.finish_model_attempt();
                         for call in calls.values_mut() {
                             if call.arguments.is_null() {
@@ -280,7 +279,7 @@ impl ConversationOutput {
                             }
                             let completion = compat::failure_with_message(
                                 call,
-                                format!("Model attempt failed before tool completion: {message}"),
+                                "模型调用已中断，未执行此工具。".into(),
                             );
                             self.handle
                                 .emit(&codec::tool_completed(call, &completion))?;
@@ -566,6 +565,13 @@ impl ConversationOutput {
                                     "compaction state has no completion barrier".into(),
                                 ));
                             }
+                            let before_retry = before_compaction_retry.take();
+                            let compacted_steps = if let Some(boundary) = before_retry {
+                                self.handle.emit(&events::summary_started())?;
+                                presentation.take_before(boundary)
+                            } else {
+                                presentation.take()
+                            };
                             let (sender, receiver) = oneshot::channel();
                             worker
                                 .jobs
@@ -575,7 +581,7 @@ impl ConversationOutput {
                                         summary: summary.clone(),
                                         result: sender,
                                     },
-                                    presentation: presentation.take(),
+                                    presentation: compacted_steps,
                                     context_tokens: None,
                                     ready: None,
                                 })
@@ -586,7 +592,9 @@ impl ConversationOutput {
                                 .map_err(|_| Error::Protocol("checkpoint worker stopped".into()))?
                             {
                                 Ok(checkpoint) => {
-                                    context_tokens = checkpoint_context_tokens(&checkpoint);
+                                    if before_retry.is_none() {
+                                        context_tokens = checkpoint_context_tokens(&checkpoint);
+                                    }
                                     compaction_checkpoint = Some(checkpoint);
                                     state.barrier.complete(Ok(()));
                                 }
@@ -1086,7 +1094,7 @@ pub(crate) fn model_error_details(
 ) -> Option<crate::cursor::protocol::proto::aiserver::v1::CustomErrorDetails> {
     const PAYLOAD: (&str, &str, bool) = (
         "请求内容过大",
-        "请减少截图数量或降低截图分辨率，移除不必要的附件，或分批发送。也可以切换到支持更大请求的模型。",
+        "请减少截图数量、裁剪图片、缩小文件引用范围或关闭不用的 MCP。也可以分批发送，或切换到支持更大请求的模型。",
         false,
     );
     const CONTEXT: (&str, &str, bool) = (
@@ -1109,6 +1117,21 @@ pub(crate) fn model_error_details(
                 false,
             )
         }
+        Error::Provider(message) if message.contains(crate::provider::QUOTA_ERROR_MARKER) => (
+            "上游额度已用完",
+            "请查看上游的剩余额度或恢复时间，也可以切换到其他模型。",
+            false,
+        ),
+        Error::Provider(message) if message.contains(crate::provider::RATE_LIMIT_ERROR_MARKER) => (
+            "上游请求过于频繁（HTTP 429）",
+            "请等待片刻，减少同时发送的请求，或切换模型。",
+            false,
+        ),
+        Error::Provider(message) if message.contains(crate::provider::PERMISSION_ERROR_MARKER) => (
+            "上游拒绝访问（HTTP 403）",
+            "请确认当前 API 密钥有权调用这个模型，或切换到有权限的模型。",
+            false,
+        ),
         Error::Provider(message) if crate::provider::is_request_too_large_error(error)
             || crate::run::is_request_payload_overflow(message) =>
         {
@@ -1135,9 +1158,16 @@ pub(crate) fn model_error_details(
         Error::Provider(_) | Error::Http(_) => PROVIDER,
         _ => return None,
     };
+    let detail = match error {
+        Error::Provider(message) => message
+            .strip_prefix(crate::provider::REQUEST_BODY_LIMIT_MARKER)
+            .map(|size| format!("{} {detail}", size.trim()))
+            .unwrap_or_else(|| detail.into()),
+        _ => detail.into(),
+    };
     Some(crate::cursor::protocol::proto::aiserver::v1::CustomErrorDetails {
         title: title.into(),
-        detail: detail.into(),
+        detail: format!("{detail}\n\n错误代码：{}", crate::provider::error_code(error)),
         allow_command_links_potentially_unsafe_please_only_use_for_handwritten_trusted_markdown:
             Some(false),
         is_retryable: Some(retryable),

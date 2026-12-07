@@ -103,11 +103,9 @@ pub struct MessagesCommitted {
 pub enum RunEvent {
     AutoCompactionStarted,
     AutoCompactionCompleted,
+    CompactionRetryStarted,
     CycleInterrupted,
-    ModelAttemptFailed {
-        attempt: u32,
-        message: String,
-    },
+    ModelAttemptFailed,
     TextStart,
     TextDelta(String),
     TextEnd,

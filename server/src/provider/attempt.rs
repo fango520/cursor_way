@@ -4,12 +4,20 @@ use tokio_util::sync::CancellationToken;
 
 use crate::{Error, Result};
 
-use super::{CallRecorder, AUTHENTICATION_ERROR_HELP, AUTHENTICATION_ERROR_TITLE};
+use super::CallRecorder;
 
 #[derive(Debug)]
 pub(crate) enum Attempt {
     Response(reqwest::Response),
     Cancelled,
+}
+
+pub(super) fn request_body(body: &serde_json::Value, limit: Option<u64>) -> Result<Vec<u8>> {
+    let bytes = serde_json::to_vec(body)?;
+    if let Some(limit) = limit.filter(|limit| bytes.len() as u64 > *limit) {
+        return Err(super::request_body_limit_error(bytes.len(), limit));
+    }
+    Ok(bytes)
 }
 
 pub(crate) async fn send_once<F>(
@@ -43,9 +51,7 @@ where
     }
     let status = response.status();
     if status == reqwest::StatusCode::UNAUTHORIZED {
-        return Err(Error::Provider(format!(
-            "{AUTHENTICATION_ERROR_TITLE}（HTTP 401）。{AUTHENTICATION_ERROR_HELP}"
-        )));
+        return Err(super::authentication_error());
     }
     if status == reqwest::StatusCode::PAYLOAD_TOO_LARGE {
         return Err(super::request_too_large_error(label));
@@ -56,14 +62,23 @@ where
     }?;
     let body = String::from_utf8_lossy(&bytes);
     if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) {
-        if let Some(error) = super::provider_event_error(label, &value) {
+        if let Some(error) = super::provider_error_body(label, &value, Some(status)) {
             return Err(error);
         }
+    }
+    if super::is_quota_limit_message(&body.to_ascii_lowercase()) {
+        return Err(super::quota_error(label));
+    }
+    if status == reqwest::StatusCode::FORBIDDEN {
+        return Err(super::permission_error());
+    }
+    if status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err(super::rate_limit_error(label));
     }
     if super::is_embedded_http_413(&body) {
         return Err(super::request_too_large_error(label));
     }
-    if super::is_html_error_page(&body) {
+    if !crate::run::is_request_payload_overflow(&body) && super::is_html_error_page(&body) {
         return Err(super::upstream_relay_failure_error(label));
     }
     Err(Error::Provider(format!("{label} {status}: {body}")))
@@ -165,7 +180,7 @@ mod tests {
         assert!(matches!(error, Error::Provider(message)
                 if message.contains("413")
                     && message.contains(super::super::REQUEST_TOO_LARGE_MARKER)
-                    && message.contains("Reduce the number or resolution of images")
+                    && message.contains("减少截图数量")
                     && !message.contains("payload too large")));
     }
 

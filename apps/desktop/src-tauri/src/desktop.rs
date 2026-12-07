@@ -23,7 +23,7 @@ use tokio_util::sync::CancellationToken;
 
 #[cfg(dev)]
 use cursor_server::config::ConsoleSource;
-use cursor_server::{license::LicenseService, App, Config, Result};
+use cursor_server::{license::LicenseService, local_app::CursorHarness, App, Config, Result};
 
 #[cfg(not(dev))]
 use crate::frontend;
@@ -71,7 +71,7 @@ fn open_terminal_with_command(command: String) -> tauri::Result<()> {
 }
 
 #[tauri::command]
-fn open_flatpak_ca_install_terminal() -> tauri::Result<()> {
+fn open_flatpak_ca_install_terminal(harness: tauri::State<'_, CursorHarness>) -> tauri::Result<()> {
     #[cfg(target_os = "linux")]
     {
         if !is_flatpak_runtime() {
@@ -80,33 +80,17 @@ fn open_flatpak_ca_install_terminal() -> tauri::Result<()> {
                 "host CA installation is only available in Flatpak",
             )));
         }
-        let home = std::env::var_os("HOME")
-            .map(std::path::PathBuf::from)
-            .ok_or_else(|| {
-                std::io::Error::new(
-                    std::io::ErrorKind::NotFound,
-                    "home directory is unavailable",
-                )
-            })?;
-        let certificate =
-            shell_single_quote(&home.join(".cursor-way-v3/ca/ca.crt").to_string_lossy());
-        let command = format!(
-            "sudo sh -c 'set -eu; certificate=\"$1\"; \
-             if [ -d /etc/pki/ca-trust/source/anchors ]; then \
-               cp \"$certificate\" /etc/pki/ca-trust/source/anchors/cursor-way-local-ca.crt; \
-               update-ca-trust extract; \
-             elif [ -d /etc/ca-certificates/trust-source/anchors ]; then \
-               cp \"$certificate\" /etc/ca-certificates/trust-source/anchors/cursor-way-local-ca.crt; \
-               update-ca-trust extract; \
-             else \
-               cp \"$certificate\" /usr/local/share/ca-certificates/cursor-way-local-ca.crt; \
-               update-ca-certificates; \
-             fi' cursor-way {certificate}"
-        );
+        let command = harness.ca_install_command().ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "system CA installation command is unavailable",
+            )
+        })?;
         open_linux_terminal_with_command(&command, true)
     }
     #[cfg(not(target_os = "linux"))]
     {
+        let _ = harness;
         Err(tauri::Error::from(std::io::Error::new(
             std::io::ErrorKind::Unsupported,
             "host CA installation is only available in Flatpak on Linux",
@@ -176,11 +160,6 @@ fn open_linux_terminal_with_command(command: &str, host: bool) -> tauri::Result<
         std::io::ErrorKind::NotFound,
         "no supported terminal emulator found",
     )))
-}
-
-#[cfg(target_os = "linux")]
-fn shell_single_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
 }
 
 #[tauri::command]
@@ -335,8 +314,6 @@ pub fn run() -> ExitCode {
             pick_config_file_open,
             pick_config_file_save,
             copy_license_code,
-            crate::update::check_portable_update,
-            crate::update::install_portable_update,
         ])
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if !args.iter().any(|arg| arg == AUTOSTART_ARG) {
@@ -345,8 +322,6 @@ pub fn run() -> ExitCode {
         }))
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_process::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             if !is_flatpak_runtime() {
                 app.handle().plugin(tauri_plugin_autostart::init(
@@ -372,6 +347,7 @@ pub fn run() -> ExitCode {
             };
             let server = tauri::async_runtime::block_on(App::new(config))?;
             app.manage(server.license_service());
+            app.manage(server.harness());
             let server = server.merge_router(desktop_api_router(app.handle().clone()));
             #[cfg(not(dev))]
             let server = server.merge_router(frontend::router(app.handle().clone()));
@@ -407,7 +383,6 @@ pub fn run() -> ExitCode {
                 open_main_window(app.handle())?;
             }
             tray::create(app)?;
-            crate::update::signal_ready_if_requested()?;
             Ok(())
         })
         .build(tauri::generate_context!());

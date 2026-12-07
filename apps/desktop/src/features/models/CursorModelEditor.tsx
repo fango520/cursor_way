@@ -38,6 +38,7 @@ export const emptyCursorModelDraft = (): CursorModelDraft => ({
     anthropic_extra_params_enabled: false,
     anthropic_extra_params: {},
     context_window_tokens: null,
+    max_request_bytes: null,
     max_completion_tokens: null,
     anthropic_max_tokens: null,
     anthropic_thinking_effort: "xhigh",
@@ -106,6 +107,9 @@ export function CursorModelEditor({ draft, modelOptions, onChange }: {
       <FormField className={styles.fullWidth} label={t("备注")} hint={t("显示在 Cursor 模型说明中。")}> <TextInput placeholder={t("请输入模型备注")} value={draft.model.tooltip_data} onChange={(event) => setModel({ tooltip_data: event.target.value })} /></FormField>
 
       <FormField label={t("上下文窗口 Token")} hint={t("留空时使用默认值。")}> <TextInput type="number" min={1} step={1} placeholder={t("留空使用默认值")} value={draft.model.context_window_tokens ?? ""} onChange={(event) => setModel({ context_window_tokens: numberValue(event.target.value) })} /></FormField>
+      <FormField label={t("请求体上限（字节）")} hint={t("按发给上游的实际字节数检查。307200 字节等于 300 KiB。")}>
+        <TextInput type="number" min={1} step={1} value={draft.model.max_request_bytes ?? ""} onChange={(event) => setModel({ max_request_bytes: numberValue(event.target.value) })} />
+      </FormField>
       {draft.model.type === "openai" ? <>
         <FormField label={t("最大输出 Token")} hint={t("留空时使用默认值。")}> <TextInput type="number" min={1} step={1} placeholder={t("留空使用默认值")} value={draft.model.max_completion_tokens ?? ""} onChange={(event) => setModel({ max_completion_tokens: numberValue(event.target.value) })} /></FormField>
         <FormField label={t("推理强度")}> <Select ariaLabel={t("推理强度")} value={draft.model.reasoning_effort ?? ""} options={effortOptions(true)} onChange={(value) => setModel({ reasoning_effort: value || null })} /></FormField>

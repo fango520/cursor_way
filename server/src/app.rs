@@ -126,6 +126,7 @@ impl App {
 
     pub async fn serve(self) -> Result<()> {
         let listener = self.bind().await?;
+        self.harness.cleanup_stale_settings().await?;
         let shutdown = CancellationToken::new();
         let signal_shutdown = shutdown.clone();
         let running = self.serve_on(listener, shutdown);
@@ -157,13 +158,13 @@ impl App {
 
         tokio::select! {
             result = &mut server => {
-                if let Err(error) = harness.disable().await {
+                if let Err(error) = harness.shutdown().await {
                     tracing::warn!(%error, "failed to disable Cursor harness after server stop");
                 }
                 result?
             },
             () = shutdown.cancelled() => {
-                if let Err(error) = harness.disable().await {
+                if let Err(error) = harness.shutdown().await {
                     tracing::warn!(%error, "failed to disable Cursor harness during shutdown");
                 }
                 registry.shutdown().await;

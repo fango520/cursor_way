@@ -16,9 +16,6 @@ finish-args:
   - --talk-name=org.kde.StatusNotifierWatcher
   - --filesystem=xdg-config/Cursor
   - --filesystem=~/.cursor-way-v3
-  - --filesystem=/etc/pki/ca-trust/source/anchors:ro
-  - --filesystem=/etc/ca-certificates/trust-source/anchors:ro
-  - --filesystem=/usr/local/share/ca-certificates:ro
 modules:
   - shared-modules/libayatana-appindicator/libayatana-appindicator-gtk3.json
   - name: cursor-way

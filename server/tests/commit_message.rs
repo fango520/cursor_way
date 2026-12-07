@@ -59,6 +59,7 @@ fn model_input(model_id: &str) -> ModelConfigInput {
         anthropic_extra_params_enabled: false,
         anthropic_extra_params: serde_json::json!({}),
         context_window_tokens: None,
+        max_request_bytes: None,
         max_completion_tokens: None,
         anthropic_max_tokens: None,
         anthropic_thinking_effort: None,

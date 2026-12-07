@@ -18,7 +18,7 @@ use crate::{
     Error, Result,
 };
 
-use super::{request, response};
+use super::{compaction::Compaction, request, response};
 
 pub(crate) enum RunEvent {
     Message(String, ri::RunInferenceServerMessage),
@@ -66,6 +66,7 @@ pub(crate) async fn serve_run(
         seen_invocations: HashSet::new(),
         emitted_calls: HashMap::new(),
         active: None,
+        compacted_history: None,
     };
     let status = run.drive(&mut input, cancelled).await;
     let run_id = run.identity.run_id.clone();
@@ -83,6 +84,7 @@ struct Run<'a> {
     seen_invocations: HashSet<String>,
     emitted_calls: HashMap<String, ToolCallContent>,
     active: Option<Invocation>,
+    compacted_history: Option<Compaction>,
 }
 
 struct Invocation {
@@ -91,6 +93,8 @@ struct Invocation {
     encoder: response::Encoder,
     context_window: Option<u64>,
     _cancel_on_drop: DropGuard,
+    recovery: Option<ModelInvocation>,
+    compaction: Option<Compaction>,
 }
 
 impl Run<'_> {
@@ -259,7 +263,11 @@ impl Run<'_> {
             .clone()
             .or_else(|| wire.conversation_id.clone().filter(|id| !id.is_empty()));
         let context_window = model.context_window_tokens;
-        let request = request::project(wire, model, &self.emitted_calls)?;
+        let mut request = request::project(wire, model, &self.emitted_calls)?;
+        let already_compacted = self
+            .compacted_history
+            .as_ref()
+            .is_some_and(|compaction| compaction.apply(&mut request));
         self.invocation_count += 1;
         let invocation = ModelInvocation {
             call_id: uuid::Uuid::new_v4().to_string(),
@@ -269,15 +277,35 @@ impl Run<'_> {
             provider_call_index: self.invocation_count,
             request,
         };
+        let recovery = (!already_compacted).then(|| invocation.clone());
+        self.active = Some(self.invocation(
+            invoke.invocation_id,
+            invocation,
+            context_window,
+            recovery,
+            None,
+        ));
+        Ok(())
+    }
+
+    fn invocation(
+        &self,
+        id: String,
+        invocation: ModelInvocation,
+        context_window: Option<u64>,
+        recovery: Option<ModelInvocation>,
+        compaction: Option<Compaction>,
+    ) -> Invocation {
         let token = CancellationToken::new();
-        self.active = Some(Invocation {
-            id: invoke.invocation_id,
+        Invocation {
+            id,
             stream: self.registry.provider().stream(invocation, token.clone()),
             encoder: response::Encoder::default(),
             context_window,
             _cancel_on_drop: token.drop_guard(),
-        });
-        Ok(())
+            recovery,
+            compaction,
+        }
     }
 
     async fn provider_event(&mut self, event: Option<Result<ModelEvent>>) -> Result<(), ()> {
@@ -292,11 +320,22 @@ impl Run<'_> {
         let id = active.id.clone();
         match event {
             Ok(event) => {
+                if matches!(
+                    event,
+                    ModelEvent::TextDelta(_)
+                        | ModelEvent::ThinkingDelta(_)
+                        | ModelEvent::ToolCallStart { .. }
+                ) {
+                    active.recovery = None;
+                }
                 let done = matches!(event, ModelEvent::Done(_));
                 let wire = active.encoder.event(event, active.context_window);
                 if done {
                     for call in active.encoder.completed_calls() {
                         self.emitted_calls.insert(call.call_id.clone(), call);
+                    }
+                    if let Some(compaction) = active.compaction.take() {
+                        self.compacted_history = Some(compaction);
                     }
                     self.active.take();
                 }
@@ -308,6 +347,31 @@ impl Run<'_> {
                 }
             }
             Err(error) => {
+                let recovery = if matches!(&error, Error::Provider(message) if crate::run::is_context_overflow(message))
+                {
+                    active.recovery.take().and_then(|invocation| {
+                        let compaction = Compaction::new(&invocation.request)?;
+                        Some((invocation, compaction))
+                    })
+                } else {
+                    None
+                };
+                if let Some((mut invocation, compaction)) = recovery {
+                    let context_window = active.context_window;
+                    compaction.apply(&mut invocation.request);
+                    self.invocation_count += 1;
+                    invocation.provider_call_index = self.invocation_count;
+                    invocation.call_id = uuid::Uuid::new_v4().to_string();
+                    tracing::info!(invocation_id = %id, "retrying with compacted RunInference history");
+                    self.active = Some(self.invocation(
+                        id,
+                        invocation,
+                        context_window,
+                        None,
+                        Some(compaction),
+                    ));
+                    return Ok(());
+                }
                 self.active.take();
                 let failure = response::invocation_error(&error);
                 if let Some(frame) = response::stream_error(&id, &error, &failure) {

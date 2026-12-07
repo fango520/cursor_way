@@ -134,6 +134,7 @@ fn model_input(model: ModelConfig) -> ModelConfigInput {
         anthropic_extra_params_enabled: model.anthropic_extra_params_enabled,
         anthropic_extra_params: model.anthropic_extra_params,
         context_window_tokens: model.context_window_tokens,
+        max_request_bytes: model.max_request_bytes,
         max_completion_tokens: model.max_completion_tokens,
         anthropic_max_tokens: model.anthropic_max_tokens,
         anthropic_thinking_effort: model.anthropic_thinking_effort,

@@ -4,6 +4,8 @@ use std::{fs, path::PathBuf};
 #[cfg(target_os = "macos")]
 use std::process::Command;
 
+#[cfg(target_os = "linux")]
+mod linux;
 #[cfg(target_os = "windows")]
 mod windows;
 
@@ -88,15 +90,8 @@ impl CaManager {
                 )
             }),
             "windows" => Some(windows_install_command(&self.cert_path())),
-            "linux" => {
-                let anchor = linux_anchor_file();
-                Some(format!(
-                    "sudo cp '{}' '{}' && sudo {}",
-                    path,
-                    anchor.display(),
-                    linux_refresh_command()
-                ))
-            }
+            #[cfg(target_os = "linux")]
+            "linux" => Some(linux::install_command(&path)),
             _ => None,
         }
     }
@@ -207,32 +202,14 @@ fn is_installed(cert: &str) -> Result<bool> {
     windows::is_installed(cert)
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+#[cfg(target_os = "linux")]
 fn is_installed(cert: &str) -> Result<bool> {
-    match fs::read_to_string(linux_anchor_file()) {
-        Ok(installed) => Ok(installed.trim() == cert.trim()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error.into()),
-    }
+    linux::is_installed(cert)
 }
 
-const LINUX_ANCHOR_NAME: &str = "cursor-way-local-ca.crt";
-
-fn linux_anchor_file() -> PathBuf {
-    if PathBuf::from("/etc/pki/ca-trust/source/anchors").is_dir() {
-        PathBuf::from("/etc/pki/ca-trust/source/anchors").join(LINUX_ANCHOR_NAME)
-    } else if PathBuf::from("/etc/ca-certificates/trust-source/anchors").is_dir() {
-        PathBuf::from("/etc/ca-certificates/trust-source/anchors").join(LINUX_ANCHOR_NAME)
-    } else {
-        PathBuf::from("/usr/local/share/ca-certificates").join(LINUX_ANCHOR_NAME)
-    }
-}
-
-fn linux_refresh_command() -> &'static str {
-    match linux_anchor_file().parent().and_then(|dir| dir.to_str()) {
-        Some("/usr/local/share/ca-certificates") => "update-ca-certificates",
-        _ => "update-ca-trust extract",
-    }
+#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
+fn is_installed(_: &str) -> Result<bool> {
+    Ok(false)
 }
 
 fn windows_install_command(cert_path: &std::path::Path) -> String {

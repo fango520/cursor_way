@@ -51,7 +51,7 @@ async fn abort_command_cancels_the_run_and_closes_output() {
 }
 
 #[tokio::test]
-async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_partial_output() {
+async fn provider_failure_after_visible_output_stops_and_closes_the_partial_tool_card() {
     let (_directory, store) = fixtures::temp_store().await;
     let provider = fake_provider::FakeProvider::default();
     provider.push_results(vec![
@@ -70,15 +70,6 @@ async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_par
             delta: "{\"path\":".into(),
         }),
         Err(Error::Provider("stream disconnected".into())),
-    ]);
-    provider.push(vec![
-        ModelEvent::Start {
-            model_call_id: "attempt-1".into(),
-        },
-        ModelEvent::TextStart,
-        ModelEvent::TextDelta("completed".into()),
-        ModelEvent::TextEnd,
-        ModelEvent::Done(FinishReason::Stop),
     ]);
     let assets = PromptAssets::load(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -111,10 +102,12 @@ async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_par
             .unwrap();
         let (flags, payload) = connect::decode_frames(&frame).unwrap().pop().unwrap();
         if flags & connect::END_STREAM_FLAG != 0 {
-            assert_eq!(
-                serde_json::from_slice::<serde_json::Value>(&payload).unwrap(),
-                serde_json::json!({})
-            );
+            let payload = serde_json::from_slice::<serde_json::Value>(&payload).unwrap();
+            assert_eq!(payload["error"]["code"], "unavailable");
+            assert!(payload["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("upstream_failure"));
             break;
         }
         let server = pb::AgentServerMessage::decode(payload).unwrap();
@@ -147,23 +140,18 @@ async fn provider_failure_retries_from_the_current_checkpoint_without_hiding_par
         }
     }
 
-    assert_eq!(text, "partial completed");
+    assert_eq!(text, "partial ");
     assert!(
         failed_tool_completed,
         "failed attempt must terminate its partial tool card"
     );
-    let requests = provider.requests();
-    assert_eq!(requests.len(), 2);
-    assert_eq!(requests[0], requests[1]);
+    assert_eq!(provider.requests().len(), 1);
     let messages = store
         .load_current_messages(&cursor_server::model::ConversationId::new(
             "protocol-failed-conversation",
         ))
         .await
         .unwrap();
-    assert!(messages.iter().any(|message| {
-        matches!(&message.content, MessageContent::Assistant { text, .. } if text == "completed")
-    }));
     assert!(!messages.iter().any(|message| {
         matches!(&message.content, MessageContent::Assistant { text, .. } if text.contains("partial"))
     }));

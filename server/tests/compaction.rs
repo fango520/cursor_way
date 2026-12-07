@@ -43,6 +43,7 @@ async fn summarize_replaces_model_history_and_preserves_cursor_history() {
             anthropic_extra_params_enabled: false,
             anthropic_extra_params: serde_json::json!({}),
             context_window_tokens: None,
+            max_request_bytes: None,
             max_completion_tokens: None,
             anthropic_max_tokens: None,
             anthropic_thinking_effort: None,
@@ -219,6 +220,7 @@ async fn automatic_compaction_preflights_provider_input_and_records_rebuilt_toke
             anthropic_extra_params_enabled: false,
             anthropic_extra_params: serde_json::json!({}),
             context_window_tokens: Some(100_000),
+            max_request_bytes: None,
             max_completion_tokens: None,
             anthropic_max_tokens: None,
             anthropic_thinking_effort: None,
@@ -334,6 +336,7 @@ async fn incremental_preflight_uses_conversation_anchor_across_model_switch() {
             anthropic_extra_params_enabled: false,
             anthropic_extra_params: serde_json::json!({}),
             context_window_tokens: None,
+            max_request_bytes: None,
             max_completion_tokens: None,
             anthropic_max_tokens: None,
             anthropic_thinking_effort: None,
@@ -361,6 +364,7 @@ async fn incremental_preflight_uses_conversation_anchor_across_model_switch() {
             anthropic_extra_params_enabled: false,
             anthropic_extra_params: serde_json::json!({}),
             context_window_tokens: Some(200_000),
+            max_request_bytes: None,
             max_completion_tokens: None,
             anthropic_max_tokens: None,
             anthropic_thinking_effort: None,
@@ -436,6 +440,7 @@ async fn irreducibly_oversized_current_input_fails_before_provider_dispatch() {
             anthropic_extra_params_enabled: false,
             anthropic_extra_params: serde_json::json!({}),
             context_window_tokens: Some(100_000),
+            max_request_bytes: None,
             max_completion_tokens: None,
             anthropic_max_tokens: None,
             anthropic_thinking_effort: None,
@@ -494,6 +499,7 @@ fn windowed_model(model_id: &str, context_window_tokens: Option<u64>) -> ModelCo
         anthropic_extra_params_enabled: false,
         anthropic_extra_params: serde_json::json!({}),
         context_window_tokens,
+        max_request_bytes: None,
         max_completion_tokens: None,
         anthropic_max_tokens: None,
         anthropic_thinking_effort: None,
@@ -518,7 +524,6 @@ async fn provider_overflow_refusal_compacts_and_retries_once() {
          1000000 maximum\"}}"
             .into(),
     ));
-    provider.push(text_response("durable summary", 3_000, 20));
     provider.push(text_response("answer after compaction", 500, 20));
     let assets = PromptAssets::load(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -563,25 +568,150 @@ async fn provider_overflow_refusal_compacts_and_retries_once() {
     let requests = provider.requests();
     assert_eq!(
         requests.len(),
-        4,
-        "refused call, summary call, retried call"
+        3,
+        "only the compacted request is sent again"
     );
-    assert!(requests[2].prompt.tools.is_empty());
-    assert_eq!(
-        requests[2].history.last().unwrap().role,
-        Role::User,
-        "the summarizer history must end with a user message"
-    );
-    assert!(!requests[3].prompt.tools.is_empty());
-    assert!(requests[3]
+    assert_eq!(requests[1].prompt, requests[2].prompt);
+    assert_eq!(requests[1].history.last(), requests[2].history.last());
+    assert!(requests[2]
         .history
         .iter()
         .any(|message| match &message.content {
             ProjectedContent::Parts(parts) =>
                 matches!(parts.as_slice(), [ContentPart::Text { text }]
-            if text.contains("durable summary")),
+            if text.contains("<conversation_summary>") && text.contains("first answer")),
             _ => false,
         }));
+}
+
+#[tokio::test]
+async fn provider_payload_refusal_compacts_without_resending_the_history() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&windowed_model("byte-limit-model", Some(1_000_000)))
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_response("first answer", 4_000, 12));
+    provider.push_error(cursor_server::Error::Provider(
+        "Anthropic 413 [upstream-request-too-large]".into(),
+    ));
+    provider.push(text_response("answer after compaction", 500, 20));
+    let assets = PromptAssets::load(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("prompt/cursor")
+            .as_path(),
+    )
+    .unwrap();
+    let registry = TransportRegistry::new(
+        store,
+        Arc::new(provider.clone()),
+        PromptCompiler::new(assets),
+    );
+    let first = run(
+        &registry,
+        "byte-limit-first",
+        user_request(
+            "byte-limit-chat",
+            "old-message",
+            "earlier task",
+            &model.model_hash,
+            None,
+        ),
+    )
+    .await;
+    let second = run(
+        &registry,
+        "byte-limit-second",
+        user_request(
+            "byte-limit-chat",
+            "current-message",
+            "finish the current task",
+            &model.model_hash,
+            first.checkpoints.last().cloned(),
+        ),
+    )
+    .await;
+    assert_eq!(second.summary_completed, 1);
+    assert_eq!(second.turn_ended, 1);
+    let requests = provider.requests();
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[1].history.last(), requests[2].history.last());
+    assert_eq!(requests[1].prompt, requests[2].prompt);
+    let archive_id = second
+        .checkpoints
+        .last()
+        .unwrap()
+        .summary_archive
+        .as_ref()
+        .unwrap();
+    let archive =
+        pb::ConversationSummaryArchive::decode(second.blobs[archive_id].as_slice()).unwrap();
+    let archived_summary = std::str::from_utf8(&second.blobs[&archive.summary_message]).unwrap();
+    assert!(archived_summary.contains("<conversation_summary>"));
+    assert!(!archived_summary.contains("finish the current task"));
+}
+
+#[tokio::test]
+async fn failed_payload_recovery_keeps_the_original_history() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&windowed_model("small-body", None))
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(text_response("first answer", 400, 12));
+    for _ in 0..2 {
+        provider.push_error(cursor_server::Error::Provider(
+            "Anthropic 413 [upstream-request-too-large]".into(),
+        ));
+    }
+    let assets =
+        PromptAssets::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("prompt/cursor"))
+            .unwrap();
+    let registry = TransportRegistry::new(
+        store.clone(),
+        Arc::new(provider.clone()),
+        PromptCompiler::new(assets),
+    );
+    let first = run(
+        &registry,
+        "small-body-first",
+        user_request(
+            "small-body-chat",
+            "first",
+            "Earlier task",
+            &model.model_hash,
+            None,
+        ),
+    )
+    .await;
+    let second = run(
+        &registry,
+        "small-body-second",
+        user_request(
+            "small-body-chat",
+            "second",
+            "Large current input",
+            &model.model_hash,
+            first.checkpoints.last().cloned(),
+        ),
+    )
+    .await;
+
+    assert_eq!(second.summary_completed, 0);
+    assert_eq!(second.turn_ended, 0);
+    assert_eq!(provider.requests().len(), 3);
+    let current = store
+        .load_current_messages(&ConversationId::new("small-body-chat"))
+        .await
+        .unwrap();
+    assert!(current.iter().any(|message| {
+        matches!(&message.content, MessageContent::Assistant { text, .. } if text == "first answer")
+    }));
+    assert!(!current
+        .iter()
+        .any(|message| message.message_id.starts_with("runtime:summary:")));
 }
 
 #[tokio::test]

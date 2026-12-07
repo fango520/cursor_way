@@ -66,7 +66,10 @@ pub(super) fn stored_data(value: serde_json::Value) -> serde_json::Value {
                 .into_iter()
                 .filter_map(|(key, value)| {
                     let normalized = key.to_ascii_lowercase();
-                    if matches!(normalized.as_str(), "help_url" | "purchase_url") {
+                    if matches!(
+                        normalized.as_str(),
+                        "help_url" | "purchase_url" | "download_url"
+                    ) {
                         return public_business_url(&key, &value);
                     }
                     if matches!(
@@ -100,7 +103,10 @@ pub(super) fn public_data(value: &serde_json::Value) -> serde_json::Value {
                 .iter()
                 .filter_map(|(key, value)| {
                     let normalized = key.to_ascii_lowercase();
-                    if matches!(normalized.as_str(), "help_url" | "purchase_url") {
+                    if matches!(
+                        normalized.as_str(),
+                        "help_url" | "purchase_url" | "download_url"
+                    ) {
                         return public_business_url(key, value);
                     }
                     if normalized == "model_groups" {
@@ -118,7 +124,6 @@ pub(super) fn public_data(value: &serde_json::Value) -> serde_json::Value {
                             | "api_key"
                             | "api_key_encrypted"
                             | "encrypted_api_key"
-                            | "download_url"
                             | "latest_version"
                             | "force_update"
                             | "device_signature"
@@ -147,7 +152,10 @@ fn public_agent(value: &serde_json::Value) -> serde_json::Value {
             "announcement" | "after_sale_detail" | "announcement_title" | "notice_title"
         ) {
             result.insert(key.clone(), value.clone());
-        } else if matches!(normalized.as_str(), "help_url" | "purchase_url") {
+        } else if matches!(
+            normalized.as_str(),
+            "help_url" | "purchase_url" | "download_url"
+        ) {
             if let Some((key, value)) = public_business_url(key, value) {
                 result.insert(key, value);
             }
@@ -278,6 +286,7 @@ fn remote_model_inputs(
                 anthropic_extra_params_enabled: false,
                 anthropic_extra_params: serde_json::json!({}),
                 context_window_tokens: positive_value(model.context_window_tokens),
+                max_request_bytes: None,
                 max_completion_tokens: positive_value(model.max_completion_tokens),
                 anthropic_max_tokens: positive_value(model.anthropic_max_tokens),
                 anthropic_thinking_effort: (model_type == ModelType::Anthropic)
@@ -393,6 +402,8 @@ mod tests {
         assert_eq!(models[0].tooltip_data, "倍率：1.5x");
         assert_eq!(models[0].openai_endpoint, OPENAI_RESPONSES_ENDPOINT);
         assert_eq!(models[0].context_window_tokens, Some(128_000));
+        assert_eq!(models[0].max_completion_tokens, Some(8_192));
+        assert_eq!(models[0].max_request_bytes, None);
     }
 
     #[test]
@@ -424,6 +435,7 @@ mod tests {
                 "after_sale_detail": "售后",
                 "help_url": "https://example.invalid/help",
                 "purchase_url": "https://example.invalid/buy",
+                "download_url": "file:///private/build.exe",
                 "bad_url": "javascript:alert(1)",
                 "username": "author"
             },
@@ -437,6 +449,8 @@ mod tests {
         assert!(serialized.contains("售后"));
         assert!(serialized.contains("https://example.invalid/help"));
         assert!(serialized.contains("https://example.invalid/buy"));
+        assert!(serialized.contains("https://example.invalid/download"));
+        assert!(!serialized.contains("file:///"));
         assert!(!serialized.contains("javascript:alert"));
         assert!(!serialized.contains("author"));
     }

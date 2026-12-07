@@ -434,6 +434,7 @@ function createModel({ hash, order, name, type, url, modelId, endpoint = "/v1/re
     anthropic_extra_params_enabled: false,
     anthropic_extra_params: {},
     context_window_tokens: 200_000,
+    max_request_bytes: null,
     max_completion_tokens: type === "openai" ? 32_000 : null,
     anthropic_max_tokens: type === "anthropic" ? 32_000 : null,
     anthropic_thinking_effort: type === "anthropic" ? "high" : null,

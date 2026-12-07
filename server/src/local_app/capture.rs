@@ -16,6 +16,7 @@ pub enum CursorCaptureStage {
     BackendError,
     ProxyResponse,
     ProxyError,
+    WebSocketInvocationCompleted,
 }
 
 #[derive(Clone, Debug)]
@@ -29,6 +30,18 @@ pub struct CursorCaptureEvent {
     pub route: Option<String>,
     pub status: Option<u16>,
     pub detail: Option<String>,
+    pub elapsed_ms: Option<u64>,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct CursorCaptureFields<'a> {
+    pub request_id: Option<&'a str>,
+    pub host: Option<&'a str>,
+    pub method: Option<&'a str>,
+    pub path: Option<&'a str>,
+    pub route: Option<&'a str>,
+    pub status: Option<u16>,
+    pub detail: Option<&'a str>,
     pub elapsed_ms: Option<u64>,
 }
 
@@ -48,33 +61,22 @@ struct CaptureState {
 }
 
 impl CursorCaptureDiagnostics {
-    pub(crate) fn record(
-        &self,
-        stage: CursorCaptureStage,
-        request_id: Option<&str>,
-        host: Option<&str>,
-        method: Option<&str>,
-        path: Option<&str>,
-        route: Option<&str>,
-        status: Option<u16>,
-        detail: Option<&str>,
-        elapsed_ms: Option<u64>,
-    ) {
+    pub(crate) fn record(&self, stage: CursorCaptureStage, fields: CursorCaptureFields<'_>) {
         let mut state = self.inner.lock();
         if state.events.len() == CAPTURE_EVENT_CAPACITY {
             state.events.pop_front();
         }
         state.events.push_back(CursorCaptureEvent {
             timestamp_ms: chrono::Utc::now().timestamp_millis(),
-            request_id: request_id.map(str::to_owned),
+            request_id: fields.request_id.map(str::to_owned),
             stage,
-            host: host.map(str::to_owned),
-            method: method.map(str::to_owned),
-            path: path.map(str::to_owned),
-            route: route.map(str::to_owned),
-            status,
-            detail: detail.map(str::to_owned),
-            elapsed_ms,
+            host: fields.host.map(str::to_owned),
+            method: fields.method.map(str::to_owned),
+            path: fields.path.map(str::to_owned),
+            route: fields.route.map(str::to_owned),
+            status: fields.status,
+            detail: fields.detail.map(str::to_owned),
+            elapsed_ms: fields.elapsed_ms,
         });
     }
 
@@ -96,14 +98,13 @@ mod tests {
         for index in 0..CAPTURE_EVENT_CAPACITY + 3 {
             capture.record(
                 CursorCaptureStage::DecryptedRequest,
-                None,
-                Some("api2.cursor.sh"),
-                Some("POST"),
-                Some("/agent.v1.AgentService/RunSSE"),
-                Some("local_backend"),
-                None,
-                None,
-                None,
+                CursorCaptureFields {
+                    host: Some("api2.cursor.sh"),
+                    method: Some("POST"),
+                    path: Some("/agent.v1.AgentService/RunSSE"),
+                    route: Some("local_backend"),
+                    ..Default::default()
+                },
             );
             assert_eq!(
                 capture.snapshot().events.len(),

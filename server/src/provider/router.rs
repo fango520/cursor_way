@@ -103,6 +103,7 @@ impl Provider for ProviderRouter {
                             reqwest::header::HeaderMap::new()
                         },
                         max_output_tokens: model.max_output_tokens(),
+                        max_request_bytes: model.max_request_bytes,
                         request_timeout,
                         allowed_body_fields: None,
                     };

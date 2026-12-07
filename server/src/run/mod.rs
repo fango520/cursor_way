@@ -13,7 +13,9 @@ mod port;
 mod tool_round;
 
 pub use command::*;
-pub(crate) use compaction::{is_context_overflow, is_request_payload_overflow};
+pub(crate) use compaction::{
+    is_context_overflow, is_input_token_overflow, is_request_payload_overflow, summarize_history,
+};
 pub use engine::*;
 pub use event::*;
 pub use handle::*;

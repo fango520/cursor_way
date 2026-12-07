@@ -1,19 +1,19 @@
 //! Executes one Run across model cycles, Tool rounds, and message commits.
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use tokio_util::sync::CancellationToken;
 
 use crate::{
     model::{
-        CanonicalMessage, MessageContent, Origin, PreparedRun, Role, RunAction, ToolRoundAssistant,
-        ToolRoundId, Usage,
+        CanonicalMessage, CheckpointId, MessageContent, Origin, PreparedRun, Role, RunAction,
+        ToolRoundAssistant, ToolRoundId, Usage,
     },
     provider::Provider,
     store::{ContextUsageAnchor, RunStatus, Store},
 };
 
 use super::{
+    compaction::{self, CompactedHistory},
     consume_model_cycle,
     model_retry::{should_retry, MODEL_RETRY_DELAY},
     CommitBarrier, CommitCause, MessagesCommitted, RunCommand, RunEvent, RunFailure, RunOutcome,
@@ -177,23 +177,27 @@ impl RunEngine {
             };
         }
 
-        // A provider refusal for an over-limit prompt triggers one compaction
-        // per run. A second refusal after compacting means the current input
-        // itself does not fit, and compacting again would only destroy history.
-        let mut overflow_compacted = false;
+        let mut compaction_retry: Option<CompactedHistory> = None;
         'model: loop {
             if cancellation.is_cancelled() {
                 return (RunOutcome::Cancelled, usage);
             }
-            let messages = match self.store.load_checkpoint_messages(checkpoint).await {
-                Ok(messages) => messages,
-                Err(error) => return (RunOutcome::Failed(error.into()), usage),
+            let trial = compaction_retry.take();
+            let stored_messages;
+            let messages = if let Some(trial) = &trial {
+                &trial.messages
+            } else {
+                stored_messages = match self.store.load_checkpoint_messages(checkpoint).await {
+                    Ok(messages) => messages,
+                    Err(error) => return (RunOutcome::Failed(error.into()), usage),
+                };
+                &stored_messages
             };
-            let history = match crate::model::project_messages(&messages) {
+            let history = match crate::model::project_messages(messages) {
                 Ok(history) => history,
                 Err(error) => return (RunOutcome::Failed(error.into()), usage),
             };
-            let compaction_estimate = (prepared.action != RunAction::Compact)
+            let compaction_estimate = (trial.is_none() && prepared.action != RunAction::Compact)
                 .then(|| {
                     super::compaction::compaction_estimate(prepared, &history, context_usage_anchor)
                 })
@@ -209,7 +213,7 @@ impl RunEngine {
                     return (client_failure(), usage);
                 }
                 match self
-                    .auto_compact(prepared, checkpoint, &messages, client, cancellation)
+                    .auto_compact(prepared, checkpoint, messages, client, cancellation)
                     .await
                 {
                     Ok((next_checkpoint, compaction_usage)) => {
@@ -262,6 +266,13 @@ impl RunEngine {
             };
             let mut retries = 0_u32;
             let mut pending_insertions = Vec::new();
+            if trial.is_some()
+                && emit(client, RunEvent::CompactionRetryStarted)
+                    .await
+                    .is_err()
+            {
+                return (client_failure(), usage);
+            }
             let cycle = 'attempt: loop {
                 let call_id = if retries == 0 {
                     format!("{}:{provider_call_index}", prepared.run_id)
@@ -342,6 +353,9 @@ impl RunEngine {
                                     }
                                 }
                             }
+                            if trial.is_some() {
+                                context_usage_anchor = None;
+                            }
                             if emit(client, RunEvent::CycleInterrupted).await.is_err() {
                                 return (client_failure(), usage);
                             }
@@ -399,8 +413,9 @@ impl RunEngine {
                         // estimate missed. Without this a conversation that
                         // crosses the line is wedged: every retry rebuilds the
                         // same prompt and gets the same refusal.
-                        if !overflow_compacted
+                        if trial.is_none()
                             && prepared.action != RunAction::Compact
+                            && !cycle_failure.has_partial_output()
                             && matches!(&cycle_failure.failure, RunFailure::Provider(message)
                                 if super::compaction::is_context_overflow(message))
                         {
@@ -409,7 +424,6 @@ impl RunEngine {
                                 checkpoint_id = checkpoint.0,
                                 "provider rejected the prompt as over-limit; compacting and retrying"
                             );
-                            overflow_compacted = true;
                             checkpoint = match super::messages::append_batches(
                                 &self.store,
                                 prepared,
@@ -428,36 +442,33 @@ impl RunEngine {
                                     Ok(messages) => messages,
                                     Err(error) => return (RunOutcome::Failed(error.into()), usage),
                                 };
-                            if matches!(&cycle_failure.failure, RunFailure::Provider(message)
-                                if super::compaction::is_request_payload_overflow(message))
-                                && !super::compaction::has_compactable_messages(
-                                    &messages,
-                                    &prepared.initial_messages,
-                                )
-                            {
-                                tracing::warn!(
-                                    provider_call_index,
-                                    checkpoint_id = checkpoint.0,
-                                    "provider request payload exceeds its byte limit and no prior history can be compacted"
-                                );
+                            let (compactable, retained) =
+                                compaction::partition(&messages, &prepared.initial_messages);
+                            if compactable.is_empty() {
                                 return (RunOutcome::Failed(cycle_failure.failure), usage);
                             }
-                            match self
-                                .auto_compact(prepared, checkpoint, &messages, client, cancellation)
-                                .await
-                            {
-                                Ok((next_checkpoint, compaction_usage)) => {
-                                    checkpoint = next_checkpoint;
-                                    context_usage_anchor = None;
-                                    if let Some(compaction_usage) = compaction_usage {
-                                        accumulate_usage(&mut usage, compaction_usage);
-                                    }
-                                    continue 'model;
-                                }
-                                Err(outcome) => return (outcome, usage),
+                            let replacement = CompactedHistory::new(
+                                prepared,
+                                checkpoint,
+                                compaction::fallback_summary(&compactable),
+                                retained,
+                            );
+                            let projected =
+                                match crate::model::project_messages(&replacement.messages) {
+                                    Ok(projected) => projected,
+                                    Err(error) => return (RunOutcome::Failed(error.into()), usage),
+                                };
+                            if compaction::validate_compacted(prepared, &projected).is_err() {
+                                return (RunOutcome::Failed(cycle_failure.failure), usage);
                             }
+                            context_usage_anchor = None;
+                            compaction_retry = Some(replacement);
+                            continue 'model;
                         }
-                        if !should_retry(&cycle_failure, retries) {
+                        if trial.is_some() || !should_retry(&cycle_failure, retries) {
+                            if cycle_failure.has_partial_output() {
+                                let _ = emit(client, RunEvent::ModelAttemptFailed).await;
+                            }
                             return (RunOutcome::Failed(cycle_failure.failure), usage);
                         }
                         retries += 1;
@@ -471,16 +482,7 @@ impl RunEngine {
                             checkpoint_id = checkpoint.0,
                             "model attempt failed; retrying from current checkpoint"
                         );
-                        if emit(
-                            client,
-                            RunEvent::ModelAttemptFailed {
-                                attempt: retries,
-                                message,
-                            },
-                        )
-                        .await
-                        .is_err()
-                        {
+                        if emit(client, RunEvent::ModelAttemptFailed).await.is_err() {
                             return (client_failure(), usage);
                         }
 
@@ -558,6 +560,15 @@ impl RunEngine {
                     anchored_messages,
                 );
                 accumulate_usage(&mut usage, cycle_usage);
+            }
+            if let Some(replacement) = trial {
+                checkpoint = match self
+                    .commit_auto_compaction(prepared, checkpoint, replacement, client, cancellation)
+                    .await
+                {
+                    Ok(checkpoint) => checkpoint,
+                    Err(outcome) => return (outcome, usage),
+                };
             }
 
             if prepared.action == RunAction::Compact {
@@ -789,13 +800,7 @@ impl RunEngine {
         client: &mut RunPort,
         cancellation: &CancellationToken,
     ) -> std::result::Result<(crate::model::CheckpointId, Option<Usage>), RunOutcome> {
-        let current_ids = prepared
-            .initial_messages
-            .iter()
-            .map(|message| message.message_id.as_str())
-            .collect::<HashSet<_>>();
-        let (compactable, retained_request_context) =
-            super::compaction::partition(messages, &current_ids);
+        let (compactable, retained) = compaction::partition(messages, &prepared.initial_messages);
         if compactable.is_empty() {
             let projected = crate::model::project_messages(messages)
                 .map_err(|error| RunOutcome::Failed(error.into()))?;
@@ -811,155 +816,128 @@ impl RunEngine {
         emit(client, RunEvent::AutoCompactionStarted)
             .await
             .map_err(|_| client_failure())?;
-        let provider_call_index = self
-            .store
-            .begin_provider_call(&prepared.run_id)
-            .await
-            .map_err(|error| RunOutcome::Failed(error.into()))?;
-        let history = crate::model::project_messages(&compactable)
-            .map(|history| {
-                super::compaction::compaction_history(history, prepared.model.context_window_tokens)
-            })
-            .map_err(|error| RunOutcome::Failed(error.into()))?;
-        let mut model = prepared.model.clone();
-        model.max_output_tokens = Some(super::compaction::OUTPUT_TOKENS);
-        model.reasoning.enabled = false;
-        model.reasoning.effort = None;
-        let invocation = crate::model::ModelInvocation {
-            call_id: format!("{}:{provider_call_index}", prepared.run_id),
-            run_id: prepared.run_id.to_string(),
-            conversation_id: prepared.conversation_id.to_string(),
-            use_conversation_cache_key: true,
-            provider_call_index,
-            request: crate::model::ModelRequest {
-                prompt: crate::model::PromptSpec {
-                    instructions: super::compaction::INSTRUCTIONS.into(),
-                    tools: Vec::new(),
-                },
-                model,
-                history,
-            },
-        };
-        let cycle_cancellation = cancellation.child_token();
-        let (silent_events, mut discarded_events) = tokio::sync::mpsc::channel(256);
-        let drain = tokio::spawn(async move { while discarded_events.recv().await.is_some() {} });
         let mut pending_insertions = Vec::new();
         let mut break_messages = None;
-        let cycle = {
-            let cycle = consume_model_cycle(
-                self.provider.stream(invocation, cycle_cancellation.clone()),
-                &silent_events,
-                &cycle_cancellation,
-            );
-            tokio::pin!(cycle);
-            loop {
-                tokio::select! {
-                    biased;
-                    command = client.commands.recv() => match command {
-                        Some(RunCommand::InsertMessages(insertion)) => {
-                            pending_insertions.push(insertion);
-                        }
-                        Some(RunCommand::BreakMessages(messages)) => {
-                            cycle_cancellation.cancel();
-                            break_messages = Some(messages);
-                            break cycle.await;
-                        }
-                        Some(RunCommand::Cancel) => {
-                            cycle_cancellation.cancel();
-                            let _ = cycle.await;
-                            return Err(RunOutcome::Cancelled);
-                        }
-                        Some(RunCommand::ToolResult(_)) => {
-                            cycle_cancellation.cancel();
-                            let _ = cycle.await;
-                            return Err(RunOutcome::Failed(RunFailure::Protocol(
-                                "received a tool result while automatic compaction was running".into(),
-                            )));
-                        }
-                        None => {
-                            cycle_cancellation.cancel();
-                            let _ = cycle.await;
-                            return Err(client_failure());
-                        }
+        let (summary, compaction_usage) = {
+            let provider_call_index = self
+                .store
+                .begin_provider_call(&prepared.run_id)
+                .await
+                .map_err(|error| RunOutcome::Failed(error.into()))?;
+            let summary_output_tokens = super::compaction::summary_output_tokens(prepared);
+            let history = crate::model::project_messages(&compactable)
+                .map(|history| {
+                    super::compaction::compaction_history(
+                        history,
+                        prepared.model.context_window_tokens,
+                        summary_output_tokens,
+                    )
+                })
+                .map_err(|error| RunOutcome::Failed(error.into()))?;
+            let mut model = prepared.model.clone();
+            model.max_output_tokens = Some(summary_output_tokens);
+            model.reasoning.enabled = false;
+            model.reasoning.effort = None;
+            let invocation = crate::model::ModelInvocation {
+                call_id: format!("{}:{provider_call_index}", prepared.run_id),
+                run_id: prepared.run_id.to_string(),
+                conversation_id: prepared.conversation_id.to_string(),
+                use_conversation_cache_key: true,
+                provider_call_index,
+                request: crate::model::ModelRequest {
+                    prompt: crate::model::PromptSpec {
+                        instructions: super::compaction::INSTRUCTIONS.into(),
+                        tools: Vec::new(),
                     },
-                    result = &mut cycle => break result,
+                    model,
+                    history,
+                },
+            };
+            let cycle_cancellation = cancellation.child_token();
+            let (silent_events, mut discarded_events) = tokio::sync::mpsc::channel(256);
+            let drain =
+                tokio::spawn(async move { while discarded_events.recv().await.is_some() {} });
+            let cycle = {
+                let cycle = consume_model_cycle(
+                    self.provider.stream(invocation, cycle_cancellation.clone()),
+                    &silent_events,
+                    &cycle_cancellation,
+                );
+                tokio::pin!(cycle);
+                loop {
+                    tokio::select! {
+                        biased;
+                        command = client.commands.recv() => match command {
+                            Some(RunCommand::InsertMessages(insertion)) => {
+                                pending_insertions.push(insertion);
+                            }
+                            Some(RunCommand::BreakMessages(messages)) => {
+                                cycle_cancellation.cancel();
+                                break_messages = Some(messages);
+                                break cycle.await;
+                            }
+                            Some(RunCommand::Cancel) => {
+                                cycle_cancellation.cancel();
+                                let _ = cycle.await;
+                                return Err(RunOutcome::Cancelled);
+                            }
+                            Some(RunCommand::ToolResult(_)) => {
+                                cycle_cancellation.cancel();
+                                let _ = cycle.await;
+                                return Err(RunOutcome::Failed(RunFailure::Protocol(
+                                    "received a tool result while automatic compaction was running".into(),
+                                )));
+                            }
+                            None => {
+                                cycle_cancellation.cancel();
+                                let _ = cycle.await;
+                                return Err(client_failure());
+                            }
+                        },
+                        result = &mut cycle => break result,
+                    }
+                }
+            };
+            drop(silent_events);
+            let _ = drain.await;
+            match (break_messages.is_some(), cycle) {
+                (true, Ok(cycle)) => (
+                    super::compaction::fallback_summary(&compactable),
+                    cycle.usage,
+                ),
+                (true, Err(failure)) => (
+                    super::compaction::fallback_summary(&compactable),
+                    failure.usage,
+                ),
+                (false, Ok(cycle)) if cycle.calls.is_empty() && !cycle.text.trim().is_empty() => {
+                    (cycle.text.trim().to_string(), cycle.usage)
+                }
+                (false, Ok(cycle)) => {
+                    tracing::warn!(
+                        "automatic compaction returned no usable summary; using fallback"
+                    );
+                    (
+                        super::compaction::fallback_summary(&compactable),
+                        cycle.usage,
+                    )
+                }
+                (false, Err(failure)) => {
+                    tracing::warn!(error = ?failure.failure, "automatic compaction model failed; using fallback");
+                    (
+                        super::compaction::fallback_summary(&compactable),
+                        failure.usage,
+                    )
                 }
             }
         };
-        drop(silent_events);
-        let _ = drain.await;
-        let (summary, compaction_usage) = match (break_messages.is_some(), cycle) {
-            (true, Ok(cycle)) => (
-                super::compaction::fallback_summary(&compactable),
-                cycle.usage,
-            ),
-            (true, Err(failure)) => (
-                super::compaction::fallback_summary(&compactable),
-                failure.usage,
-            ),
-            (false, Ok(cycle)) if cycle.calls.is_empty() && !cycle.text.trim().is_empty() => {
-                (cycle.text.trim().to_string(), cycle.usage)
-            }
-            (false, Ok(cycle)) => {
-                tracing::warn!("automatic compaction returned no usable summary; using fallback");
-                (
-                    super::compaction::fallback_summary(&compactable),
-                    cycle.usage,
-                )
-            }
-            (false, Err(failure)) => {
-                tracing::warn!(error = ?failure.failure, "automatic compaction model failed; using fallback");
-                (
-                    super::compaction::fallback_summary(&compactable),
-                    failure.usage,
-                )
-            }
-        };
-        let event_id = format!("summary:auto:{}:{provider_call_index}", prepared.run_id);
-        let summary_message = CanonicalMessage {
-            message_id: format!("runtime:{event_id}"),
-            role: Role::User,
-            origin: Origin::Runtime,
-            content: MessageContent::Parts {
-                parts: vec![crate::model::ContentPart::Text {
-                    text: format!("<conversation_summary>\n{summary}\n</conversation_summary>"),
-                }],
-            },
-            runtime_event_id: Some(event_id),
-        };
-        let mut replacement = retained_request_context.into_iter().collect::<Vec<_>>();
-        replacement.push(summary_message);
-        replacement.extend(prepared.initial_messages.iter().cloned());
-        let projected_replacement = crate::model::project_messages(&replacement)
+        let replacement = CompactedHistory::new(prepared, checkpoint, summary, retained);
+        let projected_replacement = crate::model::project_messages(&replacement.messages)
             .map_err(|error| RunOutcome::Failed(error.into()))?;
         super::compaction::validate_compacted(prepared, &projected_replacement)
             .map_err(|message| RunOutcome::Failed(RunFailure::Protocol(message)))?;
         let mut checkpoint = self
-            .store
-            .replace_checkpoint(
-                &prepared.conversation_id,
-                &prepared.run_id,
-                checkpoint,
-                &replacement,
-            )
-            .await
-            .map_err(|error| RunOutcome::Failed(error.into()))?;
-        let (barrier, ready) = CommitBarrier::before_continue();
-        emit(
-            client,
-            RunEvent::MessagesCommitted(MessagesCommitted {
-                checkpoint_id: checkpoint,
-                tool_round_version: 0,
-                cause: CommitCause::Compaction { summary },
-                barrier,
-            }),
-        )
-        .await
-        .map_err(|_| client_failure())?;
-        wait_for_state_ready(ready, cancellation).await?;
-        emit(client, RunEvent::AutoCompactionCompleted)
-            .await
-            .map_err(|_| client_failure())?;
+            .commit_auto_compaction(prepared, checkpoint, replacement, client, cancellation)
+            .await?;
         emit(client, RunEvent::UsageSnapshot(context_usage_snapshot(0)))
             .await
             .map_err(|_| client_failure())?;
@@ -986,6 +964,45 @@ impl RunEngine {
             .0;
         }
         Ok((checkpoint, compaction_usage))
+    }
+
+    async fn commit_auto_compaction(
+        &self,
+        prepared: &PreparedRun,
+        checkpoint: CheckpointId,
+        replacement: CompactedHistory,
+        client: &mut RunPort,
+        cancellation: &CancellationToken,
+    ) -> std::result::Result<CheckpointId, RunOutcome> {
+        let checkpoint = self
+            .store
+            .replace_checkpoint(
+                &prepared.conversation_id,
+                &prepared.run_id,
+                checkpoint,
+                &replacement.messages,
+            )
+            .await
+            .map_err(|error| RunOutcome::Failed(error.into()))?;
+        let (barrier, ready) = CommitBarrier::before_continue();
+        emit(
+            client,
+            RunEvent::MessagesCommitted(MessagesCommitted {
+                checkpoint_id: checkpoint,
+                tool_round_version: 0,
+                cause: CommitCause::Compaction {
+                    summary: replacement.summary,
+                },
+                barrier,
+            }),
+        )
+        .await
+        .map_err(|_| client_failure())?;
+        wait_for_state_ready(ready, cancellation).await?;
+        emit(client, RunEvent::AutoCompactionCompleted)
+            .await
+            .map_err(|_| client_failure())?;
+        Ok(checkpoint)
     }
 }
 

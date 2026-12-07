@@ -5,26 +5,25 @@ use std::collections::HashSet;
 use crate::{
     model::{
         estimate_context_tokens, estimate_projected_messages_tokens, estimate_prompt_tokens,
-        CanonicalMessage, PreparedRun, ProjectedContent, ProjectedMessage, Role,
+        CanonicalMessage, CheckpointId, ContentPart, MessageContent, Origin, PreparedRun,
+        ProjectedContent, ProjectedMessage, Role,
     },
     store::ContextUsageAnchor,
 };
 
 const FALLBACK_CHARS: usize = 12_000;
 const DEFAULT_PROVIDER_OUTPUT_TOKENS: u64 = 65_536;
-const OUTPUT_SAFETY_TOKENS: u64 = 8_192;
+const MAX_OUTPUT_SAFETY_TOKENS: u64 = 8_192;
 const MINIMUM_INPUT_TOKENS: u64 = 8_192;
 
-/// Keep room for the configured output plus provider overhead, or 10% of the
-/// context window when that is larger. Always leave at least 8K for input.
 const CONTEXT_RESERVE_DIVISOR: u64 = 10;
+const DEFAULT_OUTPUT_DIVISOR: u64 = 3;
 pub(super) const OUTPUT_TOKENS: u64 = 4_096;
 pub(super) const INSTRUCTIONS: &str = "Summarize the conversation for the next model turn. Preserve goals, constraints, decisions, files, commands, errors, results, and unfinished work. Do not call tools. Return only the concise durable summary.";
 
 pub(super) fn context_budget(context_window: u64, max_output_tokens: Option<u64>) -> u64 {
-    let output_reserve = max_output_tokens
-        .unwrap_or(DEFAULT_PROVIDER_OUTPUT_TOKENS)
-        .saturating_add(OUTPUT_SAFETY_TOKENS);
+    let output_reserve = output_limit(context_window, max_output_tokens)
+        .saturating_add(output_safety(context_window));
     let proportional_reserve = context_window.div_ceil(CONTEXT_RESERVE_DIVISOR);
     let maximum_reserve = context_window.saturating_sub(MINIMUM_INPUT_TOKENS).max(1);
     context_window.saturating_sub(
@@ -32,6 +31,20 @@ pub(super) fn context_budget(context_window: u64, max_output_tokens: Option<u64>
             .max(proportional_reserve)
             .min(maximum_reserve),
     )
+}
+
+fn output_limit(context_window: u64, max_output_tokens: Option<u64>) -> u64 {
+    max_output_tokens.unwrap_or_else(|| {
+        context_window
+            .div_ceil(DEFAULT_OUTPUT_DIVISOR)
+            .min(DEFAULT_PROVIDER_OUTPUT_TOKENS)
+    })
+}
+
+fn output_safety(context_window: u64) -> u64 {
+    context_window
+        .div_ceil(CONTEXT_RESERVE_DIVISOR)
+        .min(MAX_OUTPUT_SAFETY_TOKENS)
 }
 
 pub(super) fn input_budget(prepared: &PreparedRun) -> Option<u64> {
@@ -45,15 +58,23 @@ pub(super) fn output_budget(prepared: &PreparedRun, estimated_input_tokens: u64)
     let context_window = prepared.model.context_window_tokens?;
     let remaining = context_window
         .saturating_sub(estimated_input_tokens)
-        .saturating_sub(1_024);
+        .saturating_sub(output_safety(context_window));
     Some(
-        prepared
-            .model
-            .max_output_tokens
-            .unwrap_or(DEFAULT_PROVIDER_OUTPUT_TOKENS)
+        output_limit(context_window, prepared.model.max_output_tokens)
             .min(remaining)
             .max(1),
     )
+}
+
+pub(super) fn summary_output_tokens(prepared: &PreparedRun) -> u64 {
+    let limit = prepared.model.max_output_tokens.unwrap_or(OUTPUT_TOKENS);
+    let limit = prepared
+        .model
+        .context_window_tokens
+        .map_or(limit, |window| {
+            limit.min(output_limit(window, prepared.model.max_output_tokens))
+        });
+    limit.clamp(1, OUTPUT_TOKENS)
 }
 
 /// Whether a provider failure means the prompt or request body did not fit.
@@ -61,32 +82,29 @@ pub(super) fn output_budget(prepared: &PreparedRun, estimated_input_tokens: u64)
 /// Providers report limits as plain 400 errors with prose, so there is nothing
 /// structured to match on. Gateways can limit either model tokens or raw bytes.
 pub(crate) fn is_context_overflow(message: &str) -> bool {
+    is_input_token_overflow(message) || is_request_payload_overflow(message)
+}
+
+pub(crate) fn is_input_token_overflow(message: &str) -> bool {
     let lowered = message.to_ascii_lowercase();
     lowered.contains("prompt is too long")
         || lowered.contains("context window exceeded")
         || lowered.contains("model_context_window_exceeded")
         || lowered.contains("context_length_exceeded")
+        || lowered.contains("input is too long")
+        || lowered.contains("input exceeds the token limit")
         || (lowered.contains("maximum context length") && lowered.contains("token"))
-        || is_request_payload_overflow(&lowered)
 }
 
 pub(crate) fn is_request_payload_overflow(message: &str) -> bool {
     let lowered = message.to_ascii_lowercase();
-    lowered.contains("payload too large")
+    lowered.contains(crate::provider::REQUEST_BODY_LIMIT_MARKER)
+        || lowered.contains(crate::provider::REQUEST_TOO_LARGE_MARKER)
+        || lowered.contains("content length exceeds")
+        || crate::provider::is_request_size_limit_message(&lowered)
         || (lowered.contains("request payload")
             && lowered.contains("bytes")
             && (lowered.contains("limit is") || lowered.contains("maximum")))
-}
-
-pub(super) fn has_compactable_messages(
-    messages: &[CanonicalMessage],
-    current_messages: &[CanonicalMessage],
-) -> bool {
-    let current_ids = current_messages
-        .iter()
-        .map(|message| message.message_id.as_str())
-        .collect::<HashSet<_>>();
-    !partition(messages, &current_ids).0.is_empty()
 }
 
 /// Builds the history for a compaction call.
@@ -110,9 +128,10 @@ pub(super) fn has_compactable_messages(
 pub(super) fn compaction_history(
     history: Vec<ProjectedMessage>,
     context_window: Option<u64>,
+    output_tokens: u64,
 ) -> Vec<ProjectedMessage> {
     super::history::user_terminated(
-        trim_to_context(history, context_window),
+        trim_to_context(history, context_window, output_tokens),
         "compaction:instruction",
         INSTRUCTIONS,
     )
@@ -121,10 +140,11 @@ pub(super) fn compaction_history(
 fn trim_to_context(
     mut history: Vec<ProjectedMessage>,
     context_window: Option<u64>,
+    output_tokens: u64,
 ) -> Vec<ProjectedMessage> {
     let Some(budget) = context_window
         .filter(|window| *window > 0)
-        .map(|window| context_budget(window, Some(OUTPUT_TOKENS)))
+        .map(|window| context_budget(window, Some(output_tokens)))
         .filter(|budget| *budget > 0)
     else {
         return history;
@@ -223,38 +243,154 @@ pub(super) fn validate_compacted(
 
 pub(super) fn partition(
     messages: &[CanonicalMessage],
-    current_ids: &HashSet<&str>,
-) -> (Vec<CanonicalMessage>, Option<CanonicalMessage>) {
+    current_messages: &[CanonicalMessage],
+) -> (Vec<CanonicalMessage>, Vec<CanonicalMessage>) {
+    let current_ids = current_messages
+        .iter()
+        .map(|message| message.message_id.as_str())
+        .collect::<HashSet<_>>();
+    let current_start = messages
+        .iter()
+        .position(|message| current_ids.contains(message.message_id.as_str()))
+        .or_else(|| messages.iter().rposition(is_user_input))
+        .unwrap_or(messages.len());
     let latest_request_context = messages
         .iter()
         .rposition(|message| message.message_id.starts_with("request-context:"));
-    let compactable = messages
-        .iter()
-        .enumerate()
-        .filter(|(index, message)| {
-            Some(*index) != latest_request_context
-                && !current_ids.contains(message.message_id.as_str())
-        })
-        .map(|(_, message)| message.clone())
-        .collect();
-    let retained = latest_request_context
-        .and_then(|index| messages.get(index))
-        .filter(|message| !current_ids.contains(message.message_id.as_str()))
-        .cloned();
+    // A model cycle starts with all prior tool rounds settled. Keep the current
+    // user input (including messages inserted during the run) and the latest
+    // request context. Summarize completed calls together with their results.
+    let mut retained = Vec::new();
+    let mut compactable = Vec::new();
+    for (index, message) in messages.iter().enumerate() {
+        let keep = if message.message_id.starts_with("request-context:") {
+            Some(index) == latest_request_context
+        } else {
+            current_ids.contains(message.message_id.as_str())
+                || (index >= current_start && is_user_input(message))
+        };
+        if keep {
+            retained.push(message.clone());
+        } else {
+            compactable.push(message.clone());
+        }
+    }
     (compactable, retained)
 }
 
+fn is_user_input(message: &CanonicalMessage) -> bool {
+    message.role == Role::User
+        && !message.message_id.starts_with("request-context:")
+        && !message.message_id.starts_with("runtime:summary:")
+}
+
+pub(super) struct CompactedHistory {
+    pub summary: String,
+    pub messages: Vec<CanonicalMessage>,
+}
+
+impl CompactedHistory {
+    pub fn new(
+        prepared: &PreparedRun,
+        checkpoint: CheckpointId,
+        summary: String,
+        mut retained: Vec<CanonicalMessage>,
+    ) -> Self {
+        let event_id = format!("summary:auto:{}:{}", prepared.run_id, checkpoint.0);
+        let summary_index = usize::from(
+            retained
+                .first()
+                .is_some_and(|message| message.message_id.starts_with("request-context:")),
+        );
+        retained.insert(
+            summary_index,
+            CanonicalMessage {
+                message_id: format!("runtime:{event_id}"),
+                role: Role::User,
+                origin: Origin::Runtime,
+                content: MessageContent::Parts {
+                    parts: vec![ContentPart::Text {
+                        text: format!("<conversation_summary>\n{summary}\n</conversation_summary>"),
+                    }],
+                },
+                runtime_event_id: Some(event_id),
+            },
+        );
+        Self {
+            summary,
+            messages: retained,
+        }
+    }
+}
+
 pub(super) fn fallback_summary(messages: &[CanonicalMessage]) -> String {
-    let serialized = serde_json::to_string(messages).unwrap_or_default();
-    let start = serialized
-        .char_indices()
-        .rev()
-        .nth(FALLBACK_CHARS.saturating_sub(1))
-        .map_or(0, |(index, _)| index);
-    format!(
-        "Durable recent conversation state:\n{}",
-        &serialized[start..]
-    )
+    let history = crate::model::project_messages(messages).unwrap_or_default();
+    summarize_history(&history)
+}
+
+pub(crate) fn summarize_history(messages: &[ProjectedMessage]) -> String {
+    fn excerpt(text: &str, limit: usize) -> String {
+        let text = text.trim();
+        match text.char_indices().nth(limit) {
+            Some((end, _)) => format!("{}…", text[..end].trim_end()),
+            None => text.into(),
+        }
+    }
+
+    let mut remaining = FALLBACK_CHARS;
+    let mut lines = Vec::new();
+    for message in messages.iter().rev() {
+        let limit = remaining.min(1_024);
+        if limit == 0 {
+            break;
+        }
+        let (label, text) = match &message.content {
+            ProjectedContent::Parts(parts) => {
+                let text = parts
+                    .iter()
+                    .filter_map(|part| match part {
+                        ContentPart::Text { text } if !text.trim().is_empty() => {
+                            Some(text.as_str())
+                        }
+                        _ => None,
+                    })
+                    .take(4)
+                    .map(|text| excerpt(text, limit))
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                (
+                    if message.role == Role::System {
+                        "System"
+                    } else {
+                        "User"
+                    },
+                    excerpt(&text, limit),
+                )
+            }
+            ProjectedContent::Assistant { text, calls, .. } => {
+                let text = if text.trim().is_empty() {
+                    calls
+                        .iter()
+                        .take(8)
+                        .map(|call| call.name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                } else {
+                    excerpt(text, limit)
+                };
+                ("Assistant", text)
+            }
+            ProjectedContent::ToolResult(result) => {
+                ("Tool result", excerpt(&result.content, limit))
+            }
+        };
+        if !text.is_empty() {
+            remaining = remaining.saturating_sub(text.chars().count() + label.len() + 3);
+            lines.push(format!("{label}: {text}"));
+        }
+    }
+    lines.reverse();
+    format!("Recent conversation excerpts:\n{}", lines.join("\n"))
 }
 
 #[cfg(test)]
@@ -290,11 +426,11 @@ mod tests {
             "user",
             Role::User,
             Origin::Runtime,
-            "x".repeat(40_000),
+            "x".repeat(400_000),
         )];
         let projected = project_messages(&messages).unwrap();
         let estimated = estimate_context_tokens(&prepared(1).prompt, &projected);
-        let window = estimated + OUTPUT_TOKENS + OUTPUT_SAFETY_TOKENS;
+        let window = estimated + OUTPUT_TOKENS + MAX_OUTPUT_SAFETY_TOKENS;
         let mut prepared = prepared(window);
         prepared.model.max_output_tokens = Some(OUTPUT_TOKENS);
         assert!(context_budget(window, Some(OUTPUT_TOKENS)) >= estimated);
@@ -350,7 +486,7 @@ mod tests {
         prepared.model.max_output_tokens = Some(40_000);
 
         assert_eq!(output_budget(&prepared, 20_000), Some(40_000));
-        assert_eq!(output_budget(&prepared, 70_000), Some(28_976));
+        assert_eq!(output_budget(&prepared, 70_000), Some(21_808));
         assert_eq!(output_budget(&prepared, 110_000), Some(1));
     }
 
@@ -382,7 +518,7 @@ mod tests {
         assert!(!is_context_overflow(
             "provider error: Anthropic 400 Bad Request: malformed request body"
         ));
-        assert!(!is_context_overflow(
+        assert!(is_request_payload_overflow(
             "Anthropic 413 [upstream-request-too-large] This request exceeds the upstream model's size limit. Reduce the number or resolution of images, or switch to a model that supports larger requests."
         ));
     }
@@ -392,16 +528,13 @@ mod tests {
         let current =
             CanonicalMessage::text("current", Role::User, Origin::Runtime, "current question");
 
-        assert!(!has_compactable_messages(
-            std::slice::from_ref(&current),
-            std::slice::from_ref(&current),
-        ));
+        let current_messages = std::slice::from_ref(&current);
+        assert!(partition(current_messages, current_messages).0.is_empty());
 
         let old = CanonicalMessage::text("old", Role::User, Origin::Runtime, "older question");
-        assert!(has_compactable_messages(
-            &[old, current.clone()],
-            &[current],
-        ));
+        let (compactable, retained) = partition(&[old.clone(), current.clone()], current_messages);
+        assert_eq!(compactable, vec![old]);
+        assert_eq!(retained, vec![current]);
     }
 
     fn user(id: &str, text: &str) -> ProjectedMessage {
@@ -430,7 +563,7 @@ mod tests {
         // Providers reject an assistant-terminated history as a prefill, which
         // made every automatic compaction fall back to the truncated summary.
         let history = vec![user("u1", "question"), assistant("a1", "answer")];
-        let prepared = compaction_history(history, Some(200_000));
+        let prepared = compaction_history(history, Some(200_000), OUTPUT_TOKENS);
         assert_eq!(prepared.last().unwrap().role, Role::User);
         assert_eq!(
             prepared.last().unwrap().message_id,
@@ -439,7 +572,7 @@ mod tests {
 
         // An already user-terminated history is left alone.
         let history = vec![assistant("a1", "answer"), user("u2", "next")];
-        let prepared = compaction_history(history.clone(), Some(200_000));
+        let prepared = compaction_history(history.clone(), Some(200_000), OUTPUT_TOKENS);
         assert_eq!(prepared, history);
     }
 
@@ -455,7 +588,7 @@ mod tests {
             assistant("a2", "recent answer"),
         ];
         let window = 200_000;
-        let prepared = compaction_history(history, Some(window));
+        let prepared = compaction_history(history, Some(window), OUTPUT_TOKENS);
 
         let budget = context_budget(window, Some(OUTPUT_TOKENS));
         assert!(estimate_projected_messages_tokens(&prepared) <= budget);
@@ -477,7 +610,7 @@ mod tests {
             user("u2", &"x".repeat(400_000)),
             assistant("a2", "answer"),
         ];
-        let prepared = compaction_history(history, Some(50_000));
+        let prepared = compaction_history(history, Some(50_000), OUTPUT_TOKENS);
         assert_eq!(prepared[0].message_id, "u2");
         assert_eq!(prepared.last().unwrap().role, Role::User);
     }
@@ -485,7 +618,7 @@ mod tests {
     #[test]
     fn compaction_history_without_a_context_window_is_untouched_apart_from_termination() {
         let history = vec![user("u1", "question"), assistant("a1", "answer")];
-        let prepared = compaction_history(history.clone(), None);
+        let prepared = compaction_history(history.clone(), None, OUTPUT_TOKENS);
         assert_eq!(prepared[..2], history[..]);
         assert_eq!(prepared.last().unwrap().role, Role::User);
     }
@@ -579,11 +712,11 @@ mod tests {
             "user",
             Role::User,
             Origin::Runtime,
-            "x".repeat(40_000),
+            "x".repeat(400_000),
         )];
         let projected = project_messages(&messages).unwrap();
         let estimated = estimate_context_tokens(&prepared(1).prompt, &projected);
-        let window = estimated + OUTPUT_TOKENS + OUTPUT_SAFETY_TOKENS;
+        let window = estimated + OUTPUT_TOKENS + MAX_OUTPUT_SAFETY_TOKENS;
         let mut prepared = prepared(window);
         prepared.model.max_output_tokens = Some(OUTPUT_TOKENS);
         assert!(context_budget(window, Some(OUTPUT_TOKENS)) >= estimated);

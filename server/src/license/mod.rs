@@ -258,7 +258,7 @@ impl LicenseService {
         });
         let data = self
             .request(
-                &key_pair,
+                key_pair,
                 "/license/activate",
                 payload,
                 None,
@@ -274,7 +274,7 @@ impl LicenseService {
             .map_err(LicenseFailure::into_error)?;
         let models = Self::apply_response(state, secret, code, data)?;
         if let Some(models) = models {
-            self.store.replace_models(&models).await?;
+            self.store.sync_license_models(&models).await?;
         }
         self.save(state, secret)
     }
@@ -284,14 +284,13 @@ impl LicenseService {
         let mut state = self.load_state()?;
         let mut secret = self.load_secret(&state)?;
         let key_pair = self.key_pair(&secret)?;
-        if token_expires_soon(state.access_token_expires_at.as_deref()) {
-            if self
+        if token_expires_soon(state.access_token_expires_at.as_deref())
+            && self
                 .refresh_with_reactivation(&mut state, &mut secret, &key_pair)
                 .await?
                 == RecoveryOutcome::LicenseExpired
-            {
-                return Ok(public_status(&state));
-            }
+        {
+            return Ok(public_status(&state));
         }
         let response = self.sync_request(&state, &secret, &key_pair).await;
         let data = match response {
@@ -324,7 +323,7 @@ impl LicenseService {
         let code = secret.license_code.clone();
         let models = Self::apply_response(&mut state, &mut secret, &code, data)?;
         if let Some(models) = models {
-            self.store.replace_models(&models).await?;
+            self.store.sync_license_models(&models).await?;
         }
         self.save(&state, &secret)?;
         Ok(public_status(&state))
@@ -338,14 +337,13 @@ impl LicenseService {
             return Err(Error::Config("请先激活授权".into()));
         }
         let key_pair = self.key_pair(&secret)?;
-        if token_expires_soon(state.access_token_expires_at.as_deref()) {
-            if self
+        if token_expires_soon(state.access_token_expires_at.as_deref())
+            && self
                 .refresh_with_reactivation(&mut state, &mut secret, &key_pair)
                 .await?
                 == RecoveryOutcome::LicenseExpired
-            {
-                return Err(Error::Provider("卡密已过期，已自动退出授权".into()));
-            }
+        {
+            return Err(Error::Provider("卡密已过期，已自动退出授权".into()));
         }
 
         let page = input.page.clamp(1, 100_000);
@@ -1056,7 +1054,7 @@ fn random_text(bytes: usize) -> Result<String> {
 }
 
 fn parsed_token_expiry(value: Option<&str>) -> Option<DateTime<Utc>> {
-    let Some(value) = value else { return None };
+    let value = value?;
     DateTime::parse_from_rfc3339(value)
         .ok()
         .map(|value| value.with_timezone(&Utc))

@@ -63,7 +63,7 @@ impl Provider for ScriptedProvider {
 
 #[tokio::test]
 async fn websocket_negotiates_the_run_inference_subprotocol() {
-    let (mut proxy, socket, _) = start(Arc::new(ScriptedProvider::default())).await;
+    let (mut proxy, socket, _, _) = start(Arc::new(ScriptedProvider::default())).await;
     drop(socket);
     proxy.stop().await;
 }
@@ -112,7 +112,7 @@ async fn websocket_tool_round_preserves_history_and_routes_indexed_deltas() {
             Ok(Done(FinishReason::Stop)),
         ]),
     ]);
-    let (mut proxy, mut socket, model_id) = start(provider.clone()).await;
+    let (mut proxy, mut socket, model_id, _) = start(provider.clone()).await;
     open_run(&mut socket, "tool-run", &model_id).await;
     let instructions = core(
         ri::InferenceMessageRole::System,
@@ -240,7 +240,7 @@ async fn websocket_tool_round_preserves_history_and_routes_indexed_deltas() {
 async fn websocket_cancels_one_invocation_and_disconnect_cancels_the_others() {
     let provider = Arc::new(ScriptedProvider::default());
     provider.responses.lock().unwrap().extend([None, None]);
-    let (mut proxy, mut socket, model_id) = start(provider.clone()).await;
+    let (mut proxy, mut socket, model_id, _) = start(provider.clone()).await;
     for run_id in ["one", "two"] {
         open_run(&mut socket, run_id, &model_id).await;
         send_inner(
@@ -302,7 +302,7 @@ async fn websocket_reports_context_and_upstream_size_errors_in_chinese() {
             "provider",
         ))]),
     ]);
-    let (mut proxy, mut socket, model_id) = start(provider).await;
+    let (mut proxy, mut socket, model_id, capture) = start(provider).await;
     open_run(&mut socket, "errors", &model_id).await;
     for (i, expected) in ["新建对话", "减少截图数量"].into_iter().enumerate() {
         let id = format!("error-{i}");
@@ -320,7 +320,9 @@ async fn websocket_reports_context_and_upstream_size_errors_in_chinese() {
         assert!(replies
             .iter()
             .any(|reply| matches!(reply, Reply::Error(error)
-            if error.message.contains(expected) && error.is_input_token_limit_error == (i == 0))));
+            if error.message.contains(expected)
+                && error.is_input_token_limit_error == (i == 0)
+                && error.code == ["context_length_exceeded", "upstream_request_too_large"][i])));
         assert!(end.error.unwrap().message.contains(expected));
     }
     send_inner(
@@ -331,11 +333,130 @@ async fn websocket_reports_context_and_upstream_size_errors_in_chinese() {
     )
     .await;
     assert_run_end(&mut socket, "errors", "0").await;
+    let trace = capture.snapshot();
+    let results = trace
+        .events
+        .iter()
+        .filter(|event| event.stage == CursorCaptureStage::WebSocketInvocationCompleted)
+        .collect::<Vec<_>>();
+    assert_eq!(results.len(), 2);
+    assert!(results
+        .iter()
+        .all(|event| event.detail.as_deref() == Some("failed")));
     drop(socket);
     proxy.stop().await;
 }
 
-async fn start(provider: Arc<ScriptedProvider>) -> (ProxyRuntime, Socket, String) {
+#[tokio::test]
+async fn websocket_compacts_once_then_preserves_the_shortened_prefix() {
+    use ri::InferenceMessageRole::{Assistant, User};
+
+    let provider = Arc::new(ScriptedProvider::default());
+    provider.responses.lock().unwrap().extend([
+        Some(vec![Err(crate::provider::request_too_large_error(
+            "provider",
+        ))]),
+        Some(vec![
+            Ok(ModelEvent::TextDelta("Continued.".into())),
+            Ok(ModelEvent::Done(FinishReason::Stop)),
+        ]),
+        Some(vec![
+            Ok(ModelEvent::TextDelta("Next answer.".into())),
+            Ok(ModelEvent::Done(FinishReason::Stop)),
+        ]),
+    ]);
+    let (mut proxy, mut socket, model_id, _) = start(provider.clone()).await;
+    open_run(&mut socket, "compact", &model_id).await;
+    let mut history = vec![
+        core(User, &"earlier text ".repeat(800)),
+        core(Assistant, "earlier answer"),
+        core(User, "Keep this file context verbatim."),
+        core(User, "Preserve this task."),
+    ];
+    send_inner(
+        &mut socket,
+        "compact",
+        1,
+        Client::InvokeModel(invoke("first", history.clone())),
+    )
+    .await;
+    let (frames, end) = invocation(&mut socket, "compact", "first").await;
+    assert!(end.error.is_none());
+    assert!(!frames.iter().any(|frame| matches!(frame, Reply::Error(_))));
+    history.extend([core(Assistant, "Continued."), core(User, "Continue.")]);
+    send_inner(
+        &mut socket,
+        "compact",
+        2,
+        Client::InvokeModel(invoke("next", history)),
+    )
+    .await;
+    assert!(invocation(&mut socket, "compact", "next")
+        .await
+        .1
+        .error
+        .is_none());
+
+    {
+        let calls = provider.calls.lock().unwrap();
+        assert_eq!(calls.len(), 3);
+        let original = &calls[0].0.request;
+        let retried = &calls[1].0.request;
+        assert_eq!(retried.prompt, original.prompt);
+        assert_eq!(retried.history[1..], original.history[2..]);
+        assert!(
+            matches!(&retried.history[0].content, ProjectedContent::Parts(parts)
+            if matches!(parts.as_slice(), [crate::model::ContentPart::Text { text }]
+                if text.contains("conversation_summary") && text.contains("earlier answer")))
+        );
+        assert!(calls[2].0.request.history.starts_with(&retried.history));
+    }
+    drop(socket);
+    proxy.stop().await;
+}
+
+#[tokio::test]
+async fn websocket_returns_a_size_error_after_output_without_replaying() {
+    use ri::InferenceMessageRole::{Assistant, User};
+
+    let provider = Arc::new(ScriptedProvider::default());
+    provider.responses.lock().unwrap().push_back(Some(vec![
+        Ok(ModelEvent::TextDelta("Partial answer.".into())),
+        Err(crate::provider::request_too_large_error("provider")),
+    ]));
+    let (mut proxy, mut socket, model_id, _) = start(provider.clone()).await;
+    open_run(&mut socket, "partial", &model_id).await;
+    send_inner(
+        &mut socket,
+        "partial",
+        1,
+        Client::InvokeModel(invoke(
+            "first",
+            vec![
+                core(User, "Earlier task."),
+                core(Assistant, "Earlier answer."),
+                core(User, "Continue."),
+            ],
+        )),
+    )
+    .await;
+    let (frames, end) = invocation(&mut socket, "partial", "first").await;
+    assert!(frames
+        .iter()
+        .any(|frame| matches!(frame, Reply::TextPart(_))));
+    assert!(end
+        .error
+        .unwrap()
+        .message
+        .contains("upstream_request_too_large"));
+    assert_eq!(provider.calls.lock().unwrap().len(), 1);
+    drop(socket);
+    proxy.stop().await;
+}
+
+async fn start(
+    provider: Arc<ScriptedProvider>,
+) -> (ProxyRuntime, Socket, String, CursorCaptureDiagnostics) {
     let mut proxy = ProxyRuntime::default();
     let backend = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let store = Store::connect("sqlite::memory:").await.unwrap();
@@ -355,13 +476,14 @@ async fn start(provider: Arc<ScriptedProvider>) -> (ProxyRuntime, Socket, String
         PromptCompiler::new(PromptAssets::embedded().unwrap()),
     );
     let (ca, client_tls) = test_ca();
+    let capture = CursorCaptureDiagnostics::default();
     let (_, proxy_port) = proxy
         .start(
             backend.local_addr().unwrap(),
             ca,
             0,
             Arc::new(RwLock::new(TabMode::default())),
-            Default::default(),
+            capture.clone(),
             registry,
         )
         .await
@@ -378,7 +500,19 @@ async fn start(provider: Arc<ScriptedProvider>) -> (ProxyRuntime, Socket, String
         panic!("expected server hello");
     };
     assert_eq!(hello.protocol_version, 1);
-    (proxy, socket, model_id)
+    let trace = capture.snapshot();
+    let request = trace
+        .events
+        .iter()
+        .find(|event| event.stage == CursorCaptureStage::DecryptedRequest)
+        .expect("recorded WebSocket request");
+    assert!(request.request_id.is_some());
+    assert!(trace.events.iter().any(|event| {
+        event.stage == CursorCaptureStage::ProxyResponse
+            && event.request_id == request.request_id
+            && event.status == Some(101)
+    }));
+    (proxy, socket, model_id, capture)
 }
 
 fn test_ca() -> (LoadedCa, Arc<ClientConfig>) {

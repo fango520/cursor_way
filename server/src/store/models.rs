@@ -4,7 +4,10 @@ use std::{collections::HashSet, str::FromStr};
 use sqlx::{Row, Sqlite, Transaction};
 
 use crate::{
-    model::{model_hash, normalize_model_input, ModelConfig, ModelConfigInput, ModelType},
+    model::{
+        effective_request_byte_limit, model_hash, normalize_model_input, ModelConfig,
+        ModelConfigInput, ModelType,
+    },
     Error, Result,
 };
 
@@ -16,7 +19,7 @@ const MODEL_COLUMNS: &str = r#"
     openai_extra_params_json, custom_headers_enabled, custom_headers_json,
     anthropic_extra_params_enabled, anthropic_extra_params_json, context_window_tokens,
     max_completion_tokens, anthropic_max_tokens, anthropic_thinking_effort,
-    thinking_budget_tokens, created_at_ms, updated_at_ms
+    thinking_budget_tokens, max_request_bytes, created_at_ms, updated_at_ms
 "#;
 
 impl Store {
@@ -34,6 +37,18 @@ impl Store {
     }
 
     pub async fn replace_models(&self, inputs: &[ModelConfigInput]) -> Result<usize> {
+        self.replace_model_set(inputs, false).await
+    }
+
+    pub(crate) async fn sync_license_models(&self, inputs: &[ModelConfigInput]) -> Result<usize> {
+        self.replace_model_set(inputs, true).await
+    }
+
+    async fn replace_model_set(
+        &self,
+        inputs: &[ModelConfigInput],
+        keep_local_limits: bool,
+    ) -> Result<usize> {
         if inputs.is_empty() {
             return Err(Error::Config("at least one model is required".into()));
         }
@@ -50,6 +65,20 @@ impl Store {
         let now = now_ms();
         let _write = self.writes.lock().await;
         let mut transaction = self.pool.begin().await?;
+        if keep_local_limits {
+            for (hash, config) in &mut normalized {
+                if config.max_request_bytes.is_none() {
+                    let existing: Option<i64> = sqlx::query_scalar(
+                        "SELECT max_request_bytes FROM model_configs WHERE model_hash = ?",
+                    )
+                    .bind(hash.as_str())
+                    .fetch_optional(&mut *transaction)
+                    .await?
+                    .flatten();
+                    config.max_request_bytes = existing.map(|limit| limit as u64);
+                }
+            }
+        }
         let placeholders = vec!["?"; normalized.len()].join(", ");
         let query = format!(
             "UPDATE llm_calls SET model_hash = NULL WHERE model_hash IS NOT NULL AND model_hash NOT IN ({placeholders})"
@@ -178,7 +207,7 @@ impl Store {
                 custom_headers_enabled = ?, custom_headers_json = ?,
                 anthropic_extra_params_enabled = ?, anthropic_extra_params_json = ?,
                 context_window_tokens = ?, max_completion_tokens = ?, anthropic_max_tokens = ?,
-                anthropic_thinking_effort = ?, thinking_budget_tokens = ?, updated_at_ms = ?
+                anthropic_thinking_effort = ?, thinking_budget_tokens = ?, max_request_bytes = ?, updated_at_ms = ?
             WHERE model_hash = ?"#,
         )
         .bind(&next_hash)
@@ -204,6 +233,7 @@ impl Store {
         .bind(input.anthropic_max_tokens.map(to_i64).transpose()?)
         .bind(&input.anthropic_thinking_effort)
         .bind(input.thinking_budget_tokens.map(to_i64).transpose()?)
+        .bind(input.max_request_bytes.map(to_i64).transpose()?)
         .bind(now)
         .bind(current_hash)
         .execute(&mut *transaction)
@@ -297,8 +327,8 @@ async fn insert_model_with_conflict(
             openai_extra_params_json, custom_headers_enabled, custom_headers_json,
             anthropic_extra_params_enabled, anthropic_extra_params_json, context_window_tokens,
             max_completion_tokens, anthropic_max_tokens, anthropic_thinking_effort,
-            thinking_budget_tokens, created_at_ms, updated_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
+            thinking_budget_tokens, max_request_bytes, created_at_ms, updated_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"#,
     );
     if ignore_existing {
         statement.push_str(" ON CONFLICT(model_hash) DO NOTHING");
@@ -327,6 +357,7 @@ async fn insert_model_with_conflict(
         .bind(input.anthropic_max_tokens.map(to_i64).transpose()?)
         .bind(&input.anthropic_thinking_effort)
         .bind(input.thinking_budget_tokens.map(to_i64).transpose()?)
+        .bind(input.max_request_bytes.map(to_i64).transpose()?)
         .bind(now)
         .bind(now)
         .execute(&mut **transaction)
@@ -335,17 +366,24 @@ async fn insert_model_with_conflict(
 }
 
 fn model_from_row(row: sqlx::sqlite::SqliteRow) -> Result<ModelConfig> {
+    let model_type = ModelType::from_str(row.try_get("model_type")?)?;
+    let model_id: String = row.try_get("model_id")?;
+    let max_request_bytes = effective_request_byte_limit(
+        model_type,
+        &model_id,
+        optional_u64(&row, "max_request_bytes")?,
+    );
     Ok(ModelConfig {
         model_hash: row.try_get("model_hash")?,
         sort_order: row.try_get("sort_order")?,
         display_name: row.try_get("display_name")?,
         group_name: row.try_get("group_name")?,
-        model_type: ModelType::from_str(row.try_get("model_type")?)?,
+        model_type,
         base_url: row.try_get("base_url")?,
         use_full_url: row.try_get("use_full_url")?,
         api_key: row.try_get("api_key")?,
         tooltip_data: row.try_get("tooltip_data")?,
-        model_id: row.try_get("model_id")?,
+        model_id,
         reasoning_effort: row.try_get("reasoning_effort")?,
         openai_endpoint: row.try_get("openai_endpoint")?,
         openai_extra_params_enabled: row.try_get("openai_extra_params_enabled")?,
@@ -367,6 +405,7 @@ fn model_from_row(row: sqlx::sqlite::SqliteRow) -> Result<ModelConfig> {
         anthropic_max_tokens: optional_u64(&row, "anthropic_max_tokens")?,
         anthropic_thinking_effort: row.try_get("anthropic_thinking_effort")?,
         thinking_budget_tokens: optional_u64(&row, "thinking_budget_tokens")?,
+        max_request_bytes,
         created_at_ms: row.try_get("created_at_ms")?,
         updated_at_ms: row.try_get("updated_at_ms")?,
     })
@@ -408,11 +447,64 @@ mod tests {
             anthropic_extra_params_enabled: false,
             anthropic_extra_params: serde_json::json!({}),
             context_window_tokens: None,
+            max_request_bytes: None,
             max_completion_tokens: None,
             anthropic_max_tokens: None,
             anthropic_thinking_effort: None,
             thinking_budget_tokens: None,
         }
+    }
+
+    #[tokio::test]
+    async fn request_byte_limit_survives_license_sync_and_can_be_cleared() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        let mut input = model_input(None);
+        input.max_request_bytes = Some(307_200);
+        let model = store.create_model(&input).await.unwrap();
+        assert_eq!(model.max_request_bytes, Some(307_200));
+
+        input.max_request_bytes = None;
+        store
+            .sync_license_models(std::slice::from_ref(&input))
+            .await
+            .unwrap();
+        let synced = store.model(&model.model_hash).await.unwrap().unwrap();
+        assert_eq!(synced.max_request_bytes, Some(307_200));
+
+        let updated = store.update_model(&model.model_hash, &input).await.unwrap();
+        assert_eq!(updated.model_hash, model.model_hash);
+        assert_eq!(updated.max_request_bytes, None);
+    }
+
+    #[tokio::test]
+    async fn sonnet_45_uses_a_builtin_request_byte_limit() {
+        let store = Store::connect("sqlite::memory:").await.unwrap();
+        let mut input = model_input(None);
+        input.model_type = ModelType::Anthropic;
+        input.base_url = "https://example.com/v1/messages".into();
+        input.model_id = "claude-sonnet-4.5".into();
+        input.context_window_tokens = Some(128_000);
+        input.anthropic_max_tokens = Some(16_384);
+
+        store
+            .sync_license_models(std::slice::from_ref(&input))
+            .await
+            .unwrap();
+        let model = store.models().await.unwrap().remove(0);
+        assert_eq!(model.max_request_bytes, Some(307_200));
+        assert_eq!(model.context_window_tokens, Some(128_000));
+        assert_eq!(model.max_output_tokens(), Some(16_384));
+
+        for (configured, effective) in [(393_216, 307_200), (262_144, 262_144)] {
+            input.max_request_bytes = Some(configured);
+            let updated = store.update_model(&model.model_hash, &input).await.unwrap();
+            assert_eq!(updated.max_request_bytes, Some(effective));
+        }
+
+        input.model_id = "claude-sonnet-5".into();
+        input.max_request_bytes = None;
+        let other = store.create_model(&input).await.unwrap();
+        assert_eq!(other.max_request_bytes, None);
     }
 
     /// 分组名是纯展示字段:入库时去除首尾空白、空串归一为 NULL,

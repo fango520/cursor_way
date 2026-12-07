@@ -27,12 +27,7 @@
     "allow-pick-config-file-open",
     "allow-pick-config-file-save",
     "allow-copy-license-code",
-    "allow-check-portable-update",
-    "allow-install-portable-update",
     "clipboard-manager:allow-write-text",
-    "autostart:default",
-    "process:allow-exit",
-    "process:allow-restart",
-    "updater:default"
+    "autostart:default"
   ]
 }

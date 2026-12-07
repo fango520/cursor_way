@@ -187,7 +187,7 @@ pub(super) fn stream_error(
 ) -> Option<Message> {
     use ri::InferenceStreamErrorType as Kind;
     let kind = match error {
-        Error::Provider(message) if crate::run::is_context_overflow(message) => {
+        Error::Provider(message) if crate::run::is_input_token_overflow(message) => {
             Kind::InputTokenLimit
         }
         Error::Provider(message) if message == "model stopped before completing the response" => {
@@ -200,11 +200,7 @@ pub(super) fn stream_error(
         id,
         Response::Error(ri::InferenceStreamError {
             message: failure.message.clone(),
-            code: if kind == Kind::InputTokenLimit {
-                "context_length_exceeded".into()
-            } else {
-                String::new()
-            },
+            code: crate::provider::error_code(error).into(),
             is_input_token_limit_error: kind == Kind::InputTokenLimit,
             is_output_token_limit_error: kind == Kind::OutputTokenLimit,
             error_type: kind as i32,

@@ -11,7 +11,6 @@ import { TooltipTrigger } from "../shared/ui/TooltipTrigger";
 import { flatColorAreaChartIcon, flatColorCrystalOscillatorIcon, flatColorSettingsIcon, refreshIcon } from "../shared/ui/icons";
 import { VirtualList } from "../shared/virtual/VirtualList";
 import { appStore, useAppStore } from "../shared/store/appStore";
-import { useUpdateStore } from "../shared/store/updateStore";
 import styles from "./AppLayout.module.scss";
 import { PageActionsTarget } from "./PageActions";
 
@@ -23,7 +22,6 @@ const keptAlivePages = ["/", "/settings", "/harness/cursor", "/plugins"];
 
 export function AppLayout() {
   const { busy, cursorHarness } = useAppStore();
-  const { availableVersion } = useUpdateStore();
   const location = useLocation();
   const [leftActionTarget, setLeftActionTarget] = useState<HTMLDivElement | null>(null);
   const [rightActionTarget, setRightActionTarget] = useState<HTMLDivElement | null>(null);
@@ -60,7 +58,6 @@ export function AppLayout() {
               >
                 {cursorHarness.settings_applied ? t("已接管") : t("未接管")}
               </span>}
-              {item.path === "/settings" && availableVersion && <span className={styles.menuIndicatorDot} aria-hidden="true" />}
             </NavLink>
           </div>}
         </VirtualList>

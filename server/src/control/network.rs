@@ -620,11 +620,27 @@ fn analyze_cursor_communication(
     let latest_chat_request = recent
         .iter()
         .filter(|event| {
-            matches!(event.stage, CursorCaptureStage::DecryptedRequest)
-                && is_cursor_chat_request(event)
+            event.stage == CursorCaptureStage::WebSocketInvocationCompleted
+                || (event.stage == CursorCaptureStage::DecryptedRequest
+                    && is_cursor_chat_request(event))
         })
         .max_by_key(|event| event.timestamp_ms);
     if let Some(request) = latest_chat_request.or(latest_request) {
+        let request_steps =
+            cursor_communication_steps(proxy_enabled, &recent, request.request_id.as_deref());
+        if request.stage == CursorCaptureStage::WebSocketInvocationCompleted {
+            let success = request.detail.as_deref() == Some("completed");
+            return item(
+                if success { "success" } else { "warning" },
+                if success {
+                    "Cursor 已通过 WebSocket 收到模型响应。".into()
+                } else {
+                    "Cursor 与软件的 WebSocket 通信正常，本次模型请求返回错误。".into()
+                },
+                "模型请求的结果可在 Cursor Way 的调用记录中查看。".into(),
+                request_steps,
+            );
+        }
         let matching = recent
             .iter()
             .filter(|event| {
@@ -633,8 +649,6 @@ fn analyze_cursor_communication(
                     && event.timestamp_ms >= request.timestamp_ms
             })
             .collect::<Vec<_>>();
-        let request_steps =
-            cursor_communication_steps(proxy_enabled, &recent, request.request_id.as_deref());
         let backend_result = matching
             .iter()
             .copied()
@@ -693,6 +707,33 @@ fn analyze_cursor_communication(
 
         let proxy_response =
             proxy_result.filter(|event| event.stage == CursorCaptureStage::ProxyResponse);
+        if request.route.as_deref() == Some("local_run_inference") {
+            if let Some(response) = proxy_response {
+                return if response.status == Some(101) {
+                    item(
+                        "success",
+                        request.host.as_deref().map_or_else(
+                            || "Cursor 与软件已完成 WebSocket 握手（HTTP 101）。".into(),
+                            |host| {
+                                format!("Cursor 与软件已完成 WebSocket 握手（HTTP 101，{host}）。")
+                            },
+                        ),
+                        "模型请求的结果可在 Cursor Way 的调用记录中查看。".into(),
+                        request_steps,
+                    )
+                } else {
+                    item(
+                        "warning",
+                        format!(
+                            "Cursor 请求已到达软件，但 WebSocket 握手失败（HTTP {}）。",
+                            response.status.unwrap_or_default()
+                        ),
+                        "重启 Cursor 后重新发送一条消息并运行检测。".into(),
+                        request_steps,
+                    )
+                };
+            }
+        }
         if let Some(response) = proxy_response.filter(|event| event.status == Some(401)) {
             let backend_401 = backend_result.filter(|event| {
                 event.stage == CursorCaptureStage::BackendResponse && event.status == Some(401)
@@ -899,10 +940,13 @@ fn cursor_communication_steps(
             .collect::<Vec<_>>()
     });
     let request = matching.as_ref().and_then(|events| {
-        events
-            .iter()
-            .copied()
-            .find(|event| matches!(event.stage, CursorCaptureStage::DecryptedRequest))
+        events.iter().rev().copied().find(|event| {
+            matches!(
+                event.stage,
+                CursorCaptureStage::DecryptedRequest
+                    | CursorCaptureStage::WebSocketInvocationCompleted
+            )
+        })
     });
     steps.push(match request {
         Some(_) => communication_step(
@@ -929,7 +973,26 @@ fn cursor_communication_steps(
     });
     let direct_tab_route =
         request.is_some_and(|event| event.route.as_deref() == Some("tab_direct"));
-    steps.push(if direct_tab_route {
+    let web_socket_route =
+        request.is_some_and(|event| event.route.as_deref() == Some("local_run_inference"));
+    let web_socket_result = request
+        .filter(|event| event.stage == CursorCaptureStage::WebSocketInvocationCompleted)
+        .map(|event| event.detail.as_deref() == Some("completed"));
+    steps.push(if web_socket_route {
+        match web_socket_result {
+            Some(true) => communication_step("模型调用", "success", "本次模型请求已完成"),
+            Some(false) => communication_step(
+                "模型调用",
+                "warning",
+                "本次模型请求返回错误，请查看调用记录",
+            ),
+            None => communication_step(
+                "模型调用",
+                "info",
+                "WebSocket 内的模型调用结果请查看 Cursor Way 的调用记录",
+            ),
+        }
+    } else if direct_tab_route {
         communication_step(
             "插件后端",
             "info",
@@ -974,8 +1037,12 @@ fn cursor_communication_steps(
             })
             .max_by_key(|event| event.timestamp_ms)
     });
-    steps.push(match proxy {
-        Some(event) if matches!(event.stage, CursorCaptureStage::ProxyResponse) => {
+    steps.push(match (web_socket_result, proxy) {
+        (Some(_), _) => communication_step("响应返回 Cursor", "success", "本机代理已通过 WebSocket 返回模型请求结果"),
+        (_, Some(event)) if web_socket_route && event.status == Some(101) => {
+            communication_step("响应返回 Cursor", "success", "本机代理已返回 WebSocket 握手响应")
+        }
+        (_, Some(event)) if matches!(event.stage, CursorCaptureStage::ProxyResponse) => {
             let status = event.status.unwrap_or_default();
             communication_step(
                 "响应返回 Cursor",
@@ -985,12 +1052,12 @@ fn cursor_communication_steps(
                 ),
             )
         }
-        Some(_) => communication_step(
+        (_, Some(_)) => communication_step(
             "响应返回 Cursor",
             "error",
             "本机代理未能将响应返回给 Cursor",
         ),
-        None => communication_step(
+        (_, None) => communication_step(
             "响应返回 Cursor",
             "info",
             "尚未观察到本机代理向 Cursor 返回响应",
@@ -1009,11 +1076,12 @@ fn communication_step(title: &str, status: &str, detail: &str) -> NetworkDiagnos
 }
 
 fn is_cursor_chat_request(event: &crate::local_app::CursorCaptureEvent) -> bool {
-    event.method.as_deref() == Some("POST")
-        && matches!(
-            event.path.as_deref(),
-            Some("/agent.v1.AgentService/RunSSE" | "/aiserver.v1.BidiService/BidiAppend")
-        )
+    event.route.as_deref() == Some("local_run_inference")
+        || (event.method.as_deref() == Some("POST")
+            && matches!(
+                event.path.as_deref(),
+                Some("/agent.v1.AgentService/RunSSE" | "/aiserver.v1.BidiService/BidiAppend")
+            ))
 }
 
 fn elapsed_suffix(event: &crate::local_app::CursorCaptureEvent) -> String {
@@ -1060,6 +1128,66 @@ mod tests {
             detail: detail.map(str::to_owned),
             elapsed_ms: None,
         }
+    }
+
+    #[test]
+    fn web_socket_handshake_takes_precedence_over_unrelated_http_401() {
+        let start = chrono::Utc::now().timestamp_millis() - 4;
+        let mut request = event(
+            start + 1,
+            CursorCaptureStage::DecryptedRequest,
+            Some("local_run_inference"),
+            None,
+            None,
+        );
+        request.method = Some("GET".into());
+        request.path = Some("/agent/v1/run".into());
+        let mut response = request.clone();
+        response.timestamp_ms = start + 2;
+        response.stage = CursorCaptureStage::ProxyResponse;
+        response.status = Some(101);
+        let mut background = event(
+            start + 3,
+            CursorCaptureStage::DecryptedRequest,
+            Some("tab_direct"),
+            None,
+            None,
+        );
+        background.request_id = Some("background".into());
+        background.path = Some("/aiserver.v1.SomeService/BackgroundRequest".into());
+        let mut unauthorized = background.clone();
+        unauthorized.timestamp_ms = start + 4;
+        unauthorized.stage = CursorCaptureStage::ProxyResponse;
+        unauthorized.status = Some(401);
+        let result = analyze_cursor_communication(
+            CursorCaptureSnapshot {
+                events: vec![request, response, background, unauthorized],
+            },
+            true,
+        );
+        assert_eq!(result.status, "success");
+        assert!(result.detail.contains("WebSocket"));
+        assert!(result.suggestion.contains("调用记录"));
+    }
+
+    #[test]
+    fn a_recent_web_socket_model_error_is_visible_without_the_initial_handshake() {
+        let now = chrono::Utc::now().timestamp_millis();
+        let result = analyze_cursor_communication(
+            CursorCaptureSnapshot {
+                events: vec![event(
+                    now,
+                    CursorCaptureStage::WebSocketInvocationCompleted,
+                    Some("local_run_inference"),
+                    None,
+                    Some("failed"),
+                )],
+            },
+            true,
+        );
+        assert_eq!(result.status, "warning");
+        assert!(result.detail.contains("模型请求返回错误"));
+        assert!(!result.detail.contains("握手"));
     }
 
     #[test]

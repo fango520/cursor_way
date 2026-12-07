@@ -18,6 +18,7 @@ use prost::Message as _;
 use tokio::{sync::mpsc, task::JoinSet, time::timeout};
 use tokio_util::sync::CancellationToken;
 
+use super::{CursorCaptureDiagnostics, CursorCaptureFields, CursorCaptureStage};
 use crate::cursor::{
     inference::{serve_run, RunEvent},
     protocol::{
@@ -26,6 +27,7 @@ use crate::cursor::{
             self as ri, agent_web_socket_client_frame::Frame as ClientFrame,
             agent_web_socket_server_frame::Frame as ServerFrame,
             run_inference_client_message::Message as ClientMessage,
+            run_inference_server_message::Message as ServerMessage,
         },
     },
     TransportRegistry,
@@ -57,6 +59,8 @@ pub(super) fn upgrade(
     request: &mut Request<Body>,
     registry: TransportRegistry,
     shutdown: CancellationToken,
+    capture: CursorCaptureDiagnostics,
+    connection_id: String,
 ) -> Response<Body> {
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_MESSAGE_BYTES))
@@ -75,7 +79,7 @@ pub(super) fn upgrade(
         .insert(SEC_WEBSOCKET_PROTOCOL, HeaderValue::from_static(PROTOCOL));
     tokio::spawn(async move {
         if let Ok(Ok(socket)) = timeout(Duration::from_secs(10), socket).await {
-            serve_socket(socket, registry, shutdown).await;
+            serve_socket(socket, registry, shutdown, capture, connection_id).await;
         }
     });
     response.map(Body::from)
@@ -116,12 +120,15 @@ async fn serve_socket(
     mut socket: Socket,
     registry: TransportRegistry,
     shutdown: CancellationToken,
+    capture: CursorCaptureDiagnostics,
+    connection_id: String,
 ) {
     let mut runs = HashMap::<String, RunHandle>::new();
     let mut workers = JoinSet::new();
     let (output, mut events) = mpsc::channel(32);
     let mut hello = false;
     loop {
+        let mut completed_invocation = None;
         let frame = tokio::select! {
             () = shutdown.cancelled() => break,
             Some(result) = workers.join_next(), if !workers.is_empty() => {
@@ -137,6 +144,9 @@ async fn serve_socket(
                         let Some(run) = runs.get_mut(&run_id) else { continue };
                         let sequence = run.next_outbound;
                         run.next_outbound += 1;
+                        if let Some(ServerMessage::InvocationEnd(end)) = &message.message {
+                            completed_invocation = Some(end.error.is_none());
+                        }
                         ServerFrame::ServerMessage(ri::AgentWebSocketServerMessage {
                             run_id,
                             sequence,
@@ -234,6 +244,18 @@ async fn serve_socket(
                     break;
                 }
             }
+        }
+        if let Some(success) = completed_invocation {
+            capture.record(
+                CursorCaptureStage::WebSocketInvocationCompleted,
+                CursorCaptureFields {
+                    request_id: Some(&connection_id),
+                    path: Some(PATH),
+                    route: Some("local_run_inference"),
+                    detail: Some(if success { "completed" } else { "failed" }),
+                    ..Default::default()
+                },
+            );
         }
     }
     workers.shutdown().await;

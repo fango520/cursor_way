@@ -224,6 +224,29 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent "${app_bundle}" "artifact/${name}"
           (cd artifact && shasum -a 256 "${name}" > SHA256SUMS)
 
+      - name: Record build provenance
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          info = {
+              "version": os.environ["VERSION"],
+              "platform": os.environ["PLATFORM"],
+              "commit": os.environ["GITHUB_SHA"],
+              "branch": os.environ["GITHUB_REF_NAME"],
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+          }
+          Path("artifact/BUILD-INFO.json").write_text(
+              json.dumps(info, indent=2) + "\n", encoding="utf-8"
+          )
+          PY
+
       - uses: actions/upload-artifact@v4
         with:
           name: Cursor-Way-${{ needs.prepare.outputs.version }}-${{ matrix.platform }}

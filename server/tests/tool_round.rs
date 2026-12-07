@@ -847,6 +847,7 @@ async fn one_run_can_auto_compact_again_after_more_tool_output() {
             anthropic_extra_params_enabled: false,
             anthropic_extra_params: json!({}),
             context_window_tokens: Some(25_000),
+            max_request_bytes: None,
             max_completion_tokens: None,
             anthropic_max_tokens: None,
             anthropic_thinking_effort: None,

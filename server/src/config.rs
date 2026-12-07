@@ -45,6 +45,7 @@ pub struct ProviderConfig {
     pub api_key: String,
     pub custom_headers: reqwest::header::HeaderMap,
     pub max_output_tokens: Option<u64>,
+    pub max_request_bytes: Option<u64>,
     pub request_timeout: Duration,
     pub allowed_body_fields: Option<std::collections::HashSet<String>>,
 }

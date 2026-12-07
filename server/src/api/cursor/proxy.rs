@@ -7,7 +7,7 @@ use axum::{
     http::{header, Request, Response},
 };
 
-use crate::local_app::{CursorCaptureDiagnostics, CursorCaptureStage};
+use crate::local_app::{CursorCaptureDiagnostics, CursorCaptureFields, CursorCaptureStage};
 use crate::Result;
 
 const CURSOR_UPSTREAM: &str = "https://api2.cursor.sh";
@@ -113,31 +113,28 @@ async fn forward_request(
     } else {
         "cursor_upstream"
     };
-    proxy.capture.record(
-        CursorCaptureStage::BackendForwardStarted,
-        request_id.as_deref(),
-        upstream_host.as_deref(),
-        Some(parts.method.as_str()),
-        Some(safe_path),
-        Some(route),
-        None,
-        None,
-        None,
-    );
+    let capture_fields = CursorCaptureFields {
+        request_id: request_id.as_deref(),
+        host: upstream_host.as_deref(),
+        method: Some(parts.method.as_str()),
+        path: Some(safe_path),
+        route: Some(route),
+        ..Default::default()
+    };
+    proxy
+        .capture
+        .record(CursorCaptureStage::BackendForwardStarted, capture_fields);
 
     let client = match proxy.client().await {
         Ok(client) => client,
         Err(error) => {
             proxy.capture.record(
                 CursorCaptureStage::BackendError,
-                request_id.as_deref(),
-                upstream_host.as_deref(),
-                Some(parts.method.as_str()),
-                Some(safe_path),
-                Some(route),
-                None,
-                Some("client_configuration"),
-                Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+                CursorCaptureFields {
+                    detail: Some("client_configuration"),
+                    elapsed_ms: Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+                    ..capture_fields
+                },
             );
             return Err(error);
         }
@@ -154,14 +151,11 @@ async fn forward_request(
         Err(error) => {
             proxy.capture.record(
                 CursorCaptureStage::BackendError,
-                request_id.as_deref(),
-                upstream_host.as_deref(),
-                Some(parts.method.as_str()),
-                Some(safe_path),
-                Some(route),
-                None,
-                Some(reqwest_error_detail(&error)),
-                Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+                CursorCaptureFields {
+                    detail: Some(reqwest_error_detail(&error)),
+                    elapsed_ms: Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+                    ..capture_fields
+                },
             );
             tracing::error!(
                 method = %parts.method,
@@ -177,14 +171,11 @@ async fn forward_request(
     let status = upstream.status();
     proxy.capture.record(
         CursorCaptureStage::BackendResponse,
-        request_id.as_deref(),
-        upstream_host.as_deref(),
-        Some(parts.method.as_str()),
-        Some(safe_path),
-        Some(route),
-        Some(status.as_u16()),
-        None,
-        Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+        CursorCaptureFields {
+            status: Some(status.as_u16()),
+            elapsed_ms: Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+            ..capture_fields
+        },
     );
     let mut response_headers = upstream.headers().clone();
     remove_hop_by_hop_headers(&mut response_headers);
@@ -218,7 +209,14 @@ pub async fn forward_buffered(
     let upstream_host = reqwest::Url::parse(&url)
         .ok()
         .and_then(|url| url.host_str().map(str::to_owned));
-    let route = "cursor_upstream";
+    let capture_fields = CursorCaptureFields {
+        request_id: request_id.as_deref(),
+        host: upstream_host.as_deref(),
+        method: Some(parts.method.as_str()),
+        path: Some(safe_path),
+        route: Some("cursor_upstream"),
+        ..Default::default()
+    };
     let mut headers = parts.headers;
     headers.remove(UPSTREAM_URL_HEADER);
     headers.remove(CAPTURE_REQUEST_ID_HEADER);
@@ -237,44 +235,30 @@ pub async fn forward_buffered(
         Err(error) => {
             proxy.capture.record(
                 CursorCaptureStage::BackendError,
-                request_id.as_deref(),
-                upstream_host.as_deref(),
-                Some(parts.method.as_str()),
-                Some(safe_path),
-                Some(route),
-                None,
-                Some("request_body_read"),
-                Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+                CursorCaptureFields {
+                    detail: Some("request_body_read"),
+                    elapsed_ms: Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+                    ..capture_fields
+                },
             );
             return Err(crate::Error::Protocol(format!(
                 "cannot read request body: {error}"
             )));
         }
     };
-    proxy.capture.record(
-        CursorCaptureStage::BackendForwardStarted,
-        request_id.as_deref(),
-        upstream_host.as_deref(),
-        Some(parts.method.as_str()),
-        Some(safe_path),
-        Some(route),
-        None,
-        None,
-        None,
-    );
+    proxy
+        .capture
+        .record(CursorCaptureStage::BackendForwardStarted, capture_fields);
     let client = match proxy.client().await {
         Ok(client) => client,
         Err(error) => {
             proxy.capture.record(
                 CursorCaptureStage::BackendError,
-                request_id.as_deref(),
-                upstream_host.as_deref(),
-                Some(parts.method.as_str()),
-                Some(safe_path),
-                Some(route),
-                None,
-                Some("client_configuration"),
-                Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+                CursorCaptureFields {
+                    detail: Some("client_configuration"),
+                    elapsed_ms: Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+                    ..capture_fields
+                },
             );
             return Err(error);
         }
@@ -290,14 +274,11 @@ pub async fn forward_buffered(
         Err(error) => {
             proxy.capture.record(
                 CursorCaptureStage::BackendError,
-                request_id.as_deref(),
-                upstream_host.as_deref(),
-                Some(parts.method.as_str()),
-                Some(safe_path),
-                Some(route),
-                None,
-                Some(reqwest_error_detail(&error)),
-                Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+                CursorCaptureFields {
+                    detail: Some(reqwest_error_detail(&error)),
+                    elapsed_ms: Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+                    ..capture_fields
+                },
             );
             return Err(error.into());
         }
@@ -310,28 +291,23 @@ pub async fn forward_buffered(
         Err(error) => {
             proxy.capture.record(
                 CursorCaptureStage::BackendError,
-                request_id.as_deref(),
-                upstream_host.as_deref(),
-                Some(parts.method.as_str()),
-                Some(safe_path),
-                Some(route),
-                Some(status.as_u16()),
-                Some("response_body_read"),
-                Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+                CursorCaptureFields {
+                    status: Some(status.as_u16()),
+                    detail: Some("response_body_read"),
+                    elapsed_ms: Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+                    ..capture_fields
+                },
             );
             return Err(error.into());
         }
     };
     proxy.capture.record(
         CursorCaptureStage::BackendResponse,
-        request_id.as_deref(),
-        upstream_host.as_deref(),
-        Some(parts.method.as_str()),
-        Some(safe_path),
-        Some(route),
-        Some(status.as_u16()),
-        None,
-        Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+        CursorCaptureFields {
+            status: Some(status.as_u16()),
+            elapsed_ms: Some(started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
+            ..capture_fields
+        },
     );
     Ok(BufferedResponse {
         status,

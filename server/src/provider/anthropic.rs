@@ -12,7 +12,7 @@ use crate::{
 };
 
 use super::{
-    attempt::{send_once, Attempt},
+    attempt::{request_body, send_once, Attempt},
     map_sse_error, merge_extra_params, provider_event_error,
     recorder::recorded_headers,
     CallRecorder, FinishReason, ModelEvent, Provider, ProviderStream,
@@ -91,7 +91,15 @@ impl Provider for AnthropicProvider {
             }
             apply_model(&mut body, &request.model)?;
             merge_extra_params(&mut body, &request.model.extra_params)?;
-            let request_bytes = serde_json::to_vec(&body)?.len();
+            let request_headers = recorded_headers(
+                &config,
+                &[("content-type", "application/json"), ("anthropic-version", "2023-06-01")],
+            );
+            if let Some(recorder) = &recorder {
+                recorder.request(request_headers, &body).await?;
+            }
+            let bytes = request_body(&body, config.max_request_bytes)?;
+            let request_bytes = bytes.len();
             if request_bytes >= 256 * 1024 {
                 tracing::warn!(
                     call_id,
@@ -105,13 +113,6 @@ impl Provider for AnthropicProvider {
                     "large Anthropic request payload"
                 );
             }
-            let request_headers = recorded_headers(
-                &config,
-                &[("content-type", "application/json"), ("anthropic-version", "2023-06-01")],
-            );
-            if let Some(recorder) = &recorder {
-                recorder.request(request_headers.clone(), &body).await?;
-            }
             let attempt = send_once(
                 "Anthropic",
                 || client.post(&config.request_url)
@@ -119,8 +120,9 @@ impl Provider for AnthropicProvider {
                     .header("authorization", format!("Bearer {}", compatible_api_key(&config.api_key)))
                     .header("anthropic-version", "2023-06-01")
                     .header("user-agent", CLAUDE_CODE_USER_AGENT)
+                    .header("content-type", "application/json")
                     .headers(config.custom_headers.clone())
-                    .json(&body),
+                    .body(bytes),
                 &cancellation,
                 recorder.as_ref(),
             ).await?;

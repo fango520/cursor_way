@@ -100,6 +100,20 @@ impl StepBuffer {
             read_paths: std::mem::take(&mut self.read_paths),
         }
     }
+
+    pub fn boundary(&self) -> (usize, usize) {
+        (self.steps.len(), self.read_paths.len())
+    }
+
+    pub fn take_before(&mut self, (steps, paths): (usize, usize)) -> PendingSteps {
+        PendingSteps {
+            steps: self.steps.drain(..steps.min(self.steps.len())).collect(),
+            read_paths: self
+                .read_paths
+                .drain(..paths.min(self.read_paths.len()))
+                .collect(),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -2,6 +2,11 @@ name: Build desktop artifacts
 
 on:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing GitHub Release tag to receive platform assets"
+        required: true
+        default: "v3.0.3"
   push:
     paths:
       - ".github/workflows/desktop-artifacts.yml"
@@ -10,7 +15,7 @@ on:
       - "Cargo.lock"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: desktop-artifacts-${{ github.ref }}
@@ -85,6 +90,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
 
     steps:
       - uses: actions/checkout@v4
@@ -242,7 +248,16 @@ jobs:
           fs.writeFileSync("artifact/BUILD-INFO.json", JSON.stringify(info, null, 2) + "\n");
           NODE
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload release assets
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" artifact/Cursor-Way-* --clobber --repo "$GITHUB_REPOSITORY"
+
+      - name: Upload workflow artifact
+        if: github.event_name != 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
         with:
           name: Cursor-Way-${{ needs.prepare.outputs.version }}-${{ matrix.platform }}
           path: artifact/*

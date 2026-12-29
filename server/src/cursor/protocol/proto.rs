@@ -6,6 +6,7 @@ pub mod agent {
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 pub mod run_inference {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/cursor.runinference.v1.rs"));
@@ -61,6 +62,24 @@ pub mod aiserver {
 
         #[derive(Clone, Copy, PartialEq, ::prost::Message)]
         pub struct BidiAppendResponse {}
+
+        #[derive(Clone, PartialEq, ::prost::Message)]
+        pub struct BidiPollRequest {
+            #[prost(message, optional, tag = "1")]
+            pub request_id: Option<BidiRequestId>,
+            #[prost(bool, optional, tag = "2")]
+            pub start_request: Option<bool>,
+        }
+
+        #[derive(Clone, PartialEq, ::prost::Message)]
+        pub struct BidiPollResponse {
+            #[prost(int64, tag = "1")]
+            pub seqno: i64,
+            #[prost(string, tag = "2")]
+            pub data: String,
+            #[prost(bool, optional, tag = "3")]
+            pub eof: Option<bool>,
+        }
 
         /// `NetworkService/IsConnected` reply. The Cursor extension probes this
         /// ~10s after any slow request starts; a non-OK result is treated as

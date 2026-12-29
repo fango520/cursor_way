@@ -157,6 +157,7 @@ impl App {
         tokio::pin!(server);
 
         tokio::select! {
+            () = self.store.maintain_detail_storage() => {}
             result = &mut server => {
                 if let Err(error) = harness.shutdown().await {
                     tracing::warn!(%error, "failed to disable Cursor harness after server stop");

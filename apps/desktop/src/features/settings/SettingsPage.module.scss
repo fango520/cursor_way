@@ -23,6 +23,7 @@
   }
 }
 
+.retentionRow,
 .storageRow {
   display: flex;
   align-items: center;
@@ -98,7 +99,7 @@
   }
 }
 
-.languageControl {
+.selectControl {
   width: 180px;
   flex: 0 0 auto;
 }
@@ -147,6 +148,17 @@
 }
 
 @media (max-width: 680px) {
+  .retentionRow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 8px 0 12px;
+
+    .selectControl {
+      width: 100%;
+    }
+  }
+
   .portFields {
     grid-template-columns: 1fr;
   }

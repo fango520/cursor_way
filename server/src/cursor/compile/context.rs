@@ -9,7 +9,8 @@ use serde_json::Value;
 
 use crate::{
     cursor::{
-        protocol::proto::agent::v1 as pb, services::context_sync::RequestContextSynchronizer,
+        protocol::{json_value::prost_value, proto::agent::v1 as pb},
+        services::context_sync::RequestContextSynchronizer,
         tools::runtime::McpRoute,
     },
     model::{normalize_tool_name, ToolDefinition},
@@ -769,28 +770,6 @@ fn invalid_mcp_parameters(tool_name: &str) -> Error {
     Error::Protocol(format!(
         "MCP tool {tool_name} input schema must describe an object"
     ))
-}
-
-fn prost_value(value: &prost_types::Value) -> Value {
-    use prost_types::value::Kind;
-    match value.kind.as_ref() {
-        None | Some(Kind::NullValue(_)) => Value::Null,
-        Some(Kind::NumberValue(value)) => serde_json::Number::from_f64(*value)
-            .map(Value::Number)
-            .unwrap_or(Value::Null),
-        Some(Kind::StringValue(value)) => Value::String(value.clone()),
-        Some(Kind::BoolValue(value)) => Value::Bool(*value),
-        Some(Kind::StructValue(value)) => Value::Object(
-            value
-                .fields
-                .iter()
-                .map(|(key, value)| (key.clone(), prost_value(value)))
-                .collect(),
-        ),
-        Some(Kind::ListValue(value)) => {
-            Value::Array(value.values.iter().map(prost_value).collect())
-        }
-    }
 }
 
 fn xml(value: &str) -> String {

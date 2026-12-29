@@ -35,6 +35,7 @@ import {
 } from "../../shared/ui/icons";
 import styles from "./LegacyHomePage.module.scss";
 import { DiagnosticsPanel } from "../settings/DiagnosticsPanel";
+import { DetailRetentionSetting } from "../settings/DetailRetentionSetting";
 import { CursorModelTestPanel } from "../models/CursorModelTestPanel";
 import { CursorVersionDialog } from "./CursorVersionDialog";
 
@@ -1275,6 +1276,7 @@ export function LegacyHomePage() {
         closeLabel={t("关闭")}
         onClose={() => setDialog(null)}
       >
+        <DetailRetentionSetting />
         <div className={styles.settingsList}>
             {settingsItems.map((item) => (
             <button key={item.title} type="button" disabled={item.disabled} onClick={() => { setDialog(null); item.action(); }}>

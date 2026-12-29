@@ -96,6 +96,7 @@ impl Encoder {
                     cache_write_tokens: tokens(usage.cache_write_tokens.unwrap_or(0)),
                     max_tokens: tokens(window.unwrap_or(0)),
                     reasoning_tokens: usage.reasoning_tokens.map(tokens),
+                    context_input_tokens: None,
                 }))
             }
             ModelEvent::Start { .. }
@@ -128,6 +129,7 @@ pub(super) fn invocation_response(id: &str, response: Response) -> Message {
         invocation_id: id.into(),
         response: Some(ri::InferenceStreamResponse {
             response: Some(response),
+            first_output_timing: None,
         }),
     })
 }
@@ -145,6 +147,15 @@ pub(super) fn invocation_end(id: &str, error: Option<ri::RunInferenceInvocationE
     Message::InvocationEnd(ri::RunInferenceInvocationEnd {
         invocation_id: id.into(),
         error,
+        delta_refused: None,
+    })
+}
+
+pub(super) fn invocation_delta_refused(id: &str) -> Message {
+    Message::InvocationEnd(ri::RunInferenceInvocationEnd {
+        invocation_id: id.into(),
+        error: None,
+        delta_refused: Some(ri::RunInferenceDeltaRefusal::NotAccepted as i32),
     })
 }
 
@@ -163,6 +174,7 @@ pub(super) fn invocation_error(error: &Error) -> ri::RunInferenceInvocationError
                 }
                 .encode_to_vec(),
             }],
+            refusal: ri::RunInferenceInvocationRefusal::Unspecified as i32,
         };
     }
     let (code, message) = match error {
@@ -177,6 +189,7 @@ pub(super) fn invocation_error(error: &Error) -> ri::RunInferenceInvocationError
         code,
         message,
         details: Vec::new(),
+        refusal: ri::RunInferenceInvocationRefusal::Unspecified as i32,
     }
 }
 

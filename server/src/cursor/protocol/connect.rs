@@ -69,6 +69,14 @@ pub fn encode_message<M: Message>(message: &M) -> Result<Bytes> {
     Ok(output.freeze())
 }
 
+pub fn encode_message_bytes(payload: &[u8]) -> Bytes {
+    let mut output = BytesMut::with_capacity(5 + payload.len());
+    output.put_u8(0);
+    output.put_u32(payload.len() as u32);
+    output.extend_from_slice(payload);
+    output.freeze()
+}
+
 pub fn encode_end_stream() -> Bytes {
     encode_end_stream_payload(b"{}")
 }

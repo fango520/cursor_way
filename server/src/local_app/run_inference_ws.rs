@@ -20,13 +20,12 @@ use tokio_util::sync::CancellationToken;
 
 use super::{CursorCaptureDiagnostics, CursorCaptureFields, CursorCaptureStage};
 use crate::cursor::{
-    inference::{serve_run, RunEvent},
+    inference::{serve_run, RunEvent, RunInput, MAX_MESSAGE_BYTES},
     protocol::{
         connect,
         proto::run_inference::v1::{
             self as ri, agent_web_socket_client_frame::Frame as ClientFrame,
             agent_web_socket_server_frame::Frame as ServerFrame,
-            run_inference_client_message::Message as ClientMessage,
             run_inference_server_message::Message as ServerMessage,
         },
     },
@@ -36,7 +35,6 @@ use crate::cursor::{
 pub(super) const PATH: &str = "/agent/v1/run";
 const PROTOCOL: &str = "cursor-run-inference-preconnect-v1";
 const MAX_RUNS: usize = 16;
-const MAX_MESSAGE_BYTES: usize = 32 * 1024 * 1024;
 
 type Socket = WebSocketStream<TokioIo<hudsucker::hyper::upgrade::Upgraded>>;
 
@@ -87,7 +85,7 @@ pub(super) fn upgrade(
 
 struct RunHandle {
     identity: ri::AgentWebSocketRunIdentity,
-    input: Option<mpsc::Sender<ClientMessage>>,
+    input: Option<mpsc::Sender<RunInput>>,
     cancellation: CancellationToken,
     last_inbound: Option<u64>,
     next_outbound: u64,
@@ -107,7 +105,10 @@ impl RunHandle {
         self.last_inbound = Some(frame.sequence);
         let message = decode::<ri::RunInferenceClientMessage>(&frame.message)?;
         if let Some(message) = message.message {
-            match input.try_send(message) {
+            match input.try_send(RunInput {
+                seq: frame.sequence,
+                message,
+            }) {
                 Ok(()) | Err(mpsc::error::TrySendError::Closed(_)) => {}
                 Err(mpsc::error::TrySendError::Full(_)) => return Err(()),
             }
@@ -140,10 +141,11 @@ async fn serve_socket(
             }
             Some(event) = events.recv() => {
                 match event {
-                    RunEvent::Message(run_id, message) => {
+                    RunEvent::Message(run_id, mut message) => {
                         let Some(run) = runs.get_mut(&run_id) else { continue };
                         let sequence = run.next_outbound;
                         run.next_outbound += 1;
+                        message.seq = sequence;
                         if let Some(ServerMessage::InvocationEnd(end)) = &message.message {
                             completed_invocation = Some(end.error.is_none());
                         }
@@ -179,13 +181,14 @@ async fn serve_socket(
                         if !valid_id(&identity.run_id) || !valid_id(&identity.request_id) {
                             break;
                         }
-                        if let Some(existing) = runs.get(&identity.run_id) {
-                            if existing.identity != identity {
-                                break;
-                            }
+                        if runs.get(&identity.run_id).is_some_and(|run| run.identity == identity) {
                             continue;
                         }
-                        if runs.values().any(|run| run.identity.request_id == identity.request_id) {
+                        // A conflicting start belongs to the rejected request, not
+                        // the other in-flight invocations sharing this socket.
+                        if runs.contains_key(&identity.run_id)
+                            || runs.values().any(|run| run.identity.request_id == identity.request_id)
+                        {
                             end(identity, 3, "请求标识已在使用，请重试。")
                         } else if runs.len() >= MAX_RUNS {
                             end(identity, 8, "同时运行的对话过多，请等待当前对话完成。")

@@ -7,6 +7,7 @@ use serde_json::{json, Value};
 use crate::{
     cursor::{
         compile::from_requested,
+        protocol::json_value::{prost_value, struct_json},
         protocol::proto::{
             agent::v1 as agent,
             run_inference::v1::{
@@ -73,7 +74,7 @@ pub(super) async fn select(
         return Err(unknown_model());
     };
     let ready = ri::RunInferenceRunReady {
-        resolved_model: Some(requested),
+        resolved_model: Some(requested.clone()),
         routed_model_display_name: spec.display_name.clone(),
         prompt_model_metadata: Some(ri::RunInferencePromptModelMetadata {
             vendor,
@@ -82,9 +83,41 @@ pub(super) async fn select(
                 .context_window_tokens
                 .and_then(|n| i32::try_from(n).ok()),
             self_identity_name: spec.display_name.clone().unwrap_or_default(),
+            persona: "anonymous".into(),
+            supports_assistant_message_prefill: true,
+            enable_line_numbers: true,
+            ask_question_config: Some(ri::RunInferenceAskQuestionConfig {
+                tool_name: "AskQuestion".into(),
+                auto_reject_first: false,
+            }),
+            ..Default::default()
+        }),
+        summarization: Some(ri::RunInferenceSummarizationConfig {
+            model: Some(requested),
+            is_fallback_to_main_model: true,
+            max_prompt_chars: spec.context_window_tokens.map_or(0, |tokens| {
+                tokens.saturating_mul(2).min(i32::MAX as u64) as u32
+            }),
+            background: None,
         }),
         accepts_client_heartbeat: true,
+        accepts_agent_events: true,
         accepts_aborted_finish: true,
+        accepts_subagent_model_resolution: true,
+        accepts_tool_call_events: true,
+        accepts_client_first_call_timings: true,
+        accepts_client_first_call_timings_on_heartbeat: true,
+        accepts_delta_invocations: false,
+        accepts_delta_base_seeds: false,
+        request_compression: Some(ri::RunInferenceRequestCompression {
+            encodings: vec![
+                ri::RunInferenceRequestEncoding::Zstd as i32,
+                ri::RunInferenceRequestEncoding::Gzip as i32,
+            ],
+            max_decoded_bytes: super::MAX_MESSAGE_BYTES as u32,
+            treatment_percent: 100,
+        }),
+        ..Default::default()
     };
     Ok(Selection { spec, ready })
 }
@@ -130,7 +163,7 @@ pub(super) fn project(
                 ProjectedContent::Parts(parts(message.content.as_ref())?),
             ),
             Ok(WireRole::Assistant) => {
-                let calls = calls_from_wire(message);
+                let calls = calls_from_wire(message, emitted_calls);
                 seen_calls.extend(calls.iter().map(|call| call.call_id.clone()));
                 let mut text = text_of(message.content.as_ref());
                 if text.is_empty() {
@@ -162,9 +195,8 @@ pub(super) fn project(
                 };
                 // Some clients attach call descriptions to the result instead of sending
                 // an assistant message. Reconstruct only calls not already in history.
-                let mut calls = calls_from_wire(message);
-                calls.retain(|call| !seen_calls.contains(&call.call_id));
-                seen_calls.extend(calls.iter().map(|call| call.call_id.clone()));
+                let mut calls = calls_from_wire(message, emitted_calls);
+                calls.retain(|call| seen_calls.insert(call.call_id.clone()));
                 let mut results = Vec::new();
                 for (part_index, part) in content.parts.iter().enumerate() {
                     if part.tool_call_id.is_empty()
@@ -178,7 +210,7 @@ pub(super) fn project(
                         })?;
                         calls.push(call.clone());
                     }
-                    let value = part.result.as_ref().map(prost_json).unwrap_or_default();
+                    let value = part.result.as_ref().map(prost_value).unwrap_or_default();
                     let content = match value {
                         Value::Null => String::new(),
                         Value::String(text) => text,
@@ -246,22 +278,42 @@ pub(super) fn project(
     })
 }
 
-fn calls_from_wire(message: &ri::InferenceCoreMessage) -> Vec<ToolCallContent> {
+fn calls_from_wire(
+    message: &ri::InferenceCoreMessage,
+    emitted_calls: &HashMap<String, ToolCallContent>,
+) -> Vec<ToolCallContent> {
     message
         .tool_calls
         .iter()
         .enumerate()
-        .map(|(index, call)| ToolCallContent {
-            index,
-            call_id: call.tool_call_id.clone(),
-            name: call.tool_name.clone(),
-            arguments: call
-                .raw_tool_call_args
-                .as_deref()
-                .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
-                .filter(Value::is_object)
-                .or_else(|| call.args.as_ref().map(struct_json))
-                .unwrap_or_else(|| json!({})),
+        .map(|(index, call)| {
+            // The client can omit the name or arguments independently. A
+            // different explicit name must never inherit another tool's data.
+            let saved = emitted_calls
+                .get(&call.tool_call_id)
+                .filter(|saved| call.tool_name.is_empty() || call.tool_name == saved.name);
+            if call.args.is_none()
+                && call
+                    .raw_tool_call_args
+                    .as_deref()
+                    .is_none_or(|raw| raw.trim().is_empty())
+            {
+                if let Some(saved) = saved {
+                    return saved.clone();
+                }
+            }
+            ToolCallContent {
+                index,
+                call_id: call.tool_call_id.clone(),
+                name: saved.map_or(&call.tool_name, |saved| &saved.name).clone(),
+                arguments: call
+                    .raw_tool_call_args
+                    .as_deref()
+                    .and_then(|raw| serde_json::from_str::<Value>(raw).ok())
+                    .filter(Value::is_object)
+                    .or_else(|| call.args.as_ref().map(struct_json))
+                    .unwrap_or_else(|| json!({})),
+            }
         })
         .collect()
 }
@@ -330,26 +382,4 @@ fn image(data: &str, mime_type: Option<&str>) -> Result<ContentPart> {
         mime_type: mime_type.into(),
         data: STANDARD.decode(encoded.trim()).map_err(|_| invalid())?,
     })
-}
-
-fn struct_json(value: &prost_types::Struct) -> Value {
-    Value::Object(
-        value
-            .fields
-            .iter()
-            .map(|(key, value)| (key.clone(), prost_json(value)))
-            .collect(),
-    )
-}
-
-fn prost_json(value: &prost_types::Value) -> Value {
-    use prost_types::value::Kind;
-    match &value.kind {
-        Some(Kind::StringValue(value)) => json!(value),
-        Some(Kind::BoolValue(value)) => json!(value),
-        Some(Kind::NumberValue(value)) => json!(value),
-        Some(Kind::StructValue(value)) => struct_json(value),
-        Some(Kind::ListValue(value)) => Value::Array(value.values.iter().map(prost_json).collect()),
-        _ => Value::Null,
-    }
 }

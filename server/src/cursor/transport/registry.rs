@@ -12,8 +12,8 @@ use tokio::sync::{mpsc, Mutex, Notify};
 
 use crate::{
     cursor::{
-        conversation::ConversationRegistry, prompting::PromptCompiler,
-        services::observability::CursorTraceService,
+        conversation::ConversationRegistry, inference::http1_session::InferenceHttpSessions,
+        prompting::PromptCompiler, services::observability::CursorTraceService,
     },
     license::LicenseService,
     plugin::PluginRegistry,
@@ -42,6 +42,7 @@ struct RegistryInner {
     plugins: Option<PluginRegistry>,
     license: Option<LicenseService>,
     conversations: ConversationRegistry,
+    inference: InferenceHttpSessions,
 }
 
 #[derive(Clone)]
@@ -150,6 +151,7 @@ impl TransportRegistry {
                     web_cache.clone(),
                     local_rules_dir,
                 ),
+                inference: InferenceHttpSessions::default(),
                 store,
                 provider,
                 web_cache,
@@ -191,6 +193,10 @@ impl TransportRegistry {
 
     pub fn conversations(&self) -> &ConversationRegistry {
         &self.inner.conversations
+    }
+
+    pub(crate) fn inference_sessions(&self) -> &InferenceHttpSessions {
+        &self.inner.inference
     }
 
     pub async fn get_or_create(&self, request_id: &str) -> Result<TransportHandle> {
@@ -297,6 +303,7 @@ impl TransportRegistry {
 
     pub async fn shutdown(&self) {
         self.inner.conversations.shutdown().await;
+        self.inner.inference.shutdown().await;
         let handles = std::mem::take(&mut *self.inner.local.lock().await);
         self.inner.upstream.lock().await.clear();
         for transport in handles.into_values() {

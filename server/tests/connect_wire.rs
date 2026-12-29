@@ -18,10 +18,20 @@ use cursor_server::{
     cursor::prompting::{PromptAssets, PromptCompiler},
     cursor::protocol::{
         connect,
-        proto::{agent::v1 as pb, aiserver::v1 as ai},
+        proto::{
+            agent::v1 as pb,
+            aiserver::v1 as ai,
+            run_inference::v1::{
+                self as ri, inference_core_message::Content,
+                run_inference_client_message::Message as Client,
+                run_inference_server_message::Message as Server,
+            },
+        },
     },
     cursor::transport::TransportRegistry,
+    model::{ModelConfigInput, ModelType, OPENAI_CHAT_ENDPOINT},
     network::NetworkClients,
+    provider::{FinishReason, ModelEvent},
 };
 use flate2::{write::GzEncoder, Compression};
 use prost::Message;
@@ -160,4 +170,190 @@ async fn bidi_append_gzip_body_is_decompressed_before_protobuf_decode() {
     let text = std::str::from_utf8(&body).unwrap();
     assert!(text.contains("BidiAppend contains no AgentClientMessage"));
     assert!(!text.contains("protobuf decode error"));
+}
+
+#[tokio::test]
+async fn grok_bidi_followup_agent_event_uses_outer_sequence_and_completes_sse() {
+    let (_directory, store) = fixtures::temp_store().await;
+    let model = store
+        .create_model(&ModelConfigInput {
+            sort_order: 1,
+            display_name: "Protocol test".into(),
+            group_name: None,
+            model_type: ModelType::OpenAi,
+            base_url: "https://example.com/v1".into(),
+            use_full_url: false,
+            api_key: "test-key".into(),
+            tooltip_data: "Protocol test model".into(),
+            model_id: "protocol-test".into(),
+            reasoning_effort: None,
+            openai_endpoint: OPENAI_CHAT_ENDPOINT.into(),
+            openai_extra_params_enabled: false,
+            openai_extra_params: serde_json::json!({}),
+            custom_headers_enabled: false,
+            custom_headers: serde_json::json!({}),
+            anthropic_extra_params_enabled: false,
+            anthropic_extra_params: serde_json::json!({}),
+            context_window_tokens: None,
+            max_request_bytes: None,
+            max_completion_tokens: None,
+            anthropic_max_tokens: None,
+            anthropic_thinking_effort: None,
+            thinking_budget_tokens: None,
+        })
+        .await
+        .unwrap();
+    let provider = fake_provider::FakeProvider::default();
+    provider.push(vec![
+        ModelEvent::TextStart,
+        ModelEvent::TextDelta("protocol-ok".into()),
+        ModelEvent::TextEnd,
+        ModelEvent::Done(FinishReason::Stop),
+    ]);
+    let assets = PromptAssets::load(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("prompt/cursor")
+            .as_path(),
+    )
+    .unwrap();
+    let registry = TransportRegistry::new(store, Arc::new(provider), PromptCompiler::new(assets));
+    let router = cursor::router(
+        registry,
+        NetworkClients::new(fixtures::temp_store().await.1),
+        Default::default(),
+    )
+    .unwrap();
+    let request_id = "grok-3364-protocol";
+
+    let post_append = |router: axum::Router, seqno: i64, message: ri::RunInferenceClientMessage| {
+        let request = ai::BidiAppendRequest {
+            request_id: Some(ai::BidiRequestId {
+                request_id: request_id.into(),
+            }),
+            append_seqno: seqno,
+            data_binary: message.encode_to_vec(),
+            ..Default::default()
+        };
+        async move {
+            router
+                .oneshot(
+                    Request::post("/aiserver.v1.BidiService/BidiAppend")
+                        .header(header::CONTENT_TYPE, "application/proto")
+                        .body(Body::from(request.encode_to_vec()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap()
+        }
+    };
+
+    let handshake = ri::RunInferenceClientMessage {
+        message: Some(Client::RunRequest(ri::RunInferenceRunRequest {
+            conversation_id: "conversation-protocol".into(),
+            requested_model: Some(ri::InferenceRequestedModel {
+                model_id: model.model_hash.clone(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    assert_eq!(
+        post_append(router.clone(), 0, handshake).await.status(),
+        StatusCode::OK
+    );
+
+    // This is the frame that Cursor 3.36.4 sends with append_seq omitted.
+    let agent_event = ri::RunInferenceClientMessage {
+        message: Some(Client::AgentEvent(ri::RunInferenceAgentEvent {
+            method_name: "cursor.agent.event".into(),
+            ..Default::default()
+        })),
+        append_seq: 0,
+    };
+    assert_eq!(
+        post_append(router.clone(), 1, agent_event).await.status(),
+        StatusCode::OK
+    );
+
+    let sse_router = router.clone();
+    let sse = tokio::spawn(async move {
+        sse_router
+            .oneshot(
+                Request::post("/aiserver.v1.InferenceService/RunInferenceSSE")
+                    .header(header::CONTENT_TYPE, "application/proto")
+                    .body(Body::from(
+                        connect::encode_message(&ai::BidiRequestId {
+                            request_id: request_id.into(),
+                        })
+                        .unwrap(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap()
+    });
+    tokio::task::yield_now().await;
+
+    let invoke = ri::RunInferenceClientMessage {
+        append_seq: 0,
+        message: Some(Client::InvokeModel(ri::RunInferenceInvokeModel {
+            invocation_id: "invocation-protocol".into(),
+            request: Some(ri::InferenceStreamRequest {
+                messages: vec![ri::InferenceCoreMessage {
+                    role: ri::InferenceMessageRole::User as i32,
+                    content: Some(Content::Text("hello".into())),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }),
+            ..Default::default()
+        })),
+    };
+    assert_eq!(
+        post_append(router.clone(), 2, invoke).await.status(),
+        StatusCode::OK
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let finish = ri::RunInferenceClientMessage {
+        message: Some(Client::FinishRun(ri::RunInferenceFinishRun::default())),
+        ..Default::default()
+    };
+    assert_eq!(
+        post_append(router, 3, finish).await.status(),
+        StatusCode::OK
+    );
+
+    let response = sse.await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = to_bytes(response.into_body(), 256 * 1024).await.unwrap();
+    let frames = connect::decode_frames(&body).unwrap();
+    let messages = frames
+        .into_iter()
+        .filter_map(|(flags, payload)| {
+            (flags & connect::END_STREAM_FLAG == 0)
+                .then(|| ri::RunInferenceServerMessage::decode(payload).unwrap())
+        })
+        .filter_map(|message| message.message)
+        .collect::<Vec<_>>();
+    assert!(messages
+        .iter()
+        .any(|message| matches!(message, Server::RunReady(_))));
+    assert!(messages.iter().any(|message| {
+        matches!(
+            message,
+            Server::InvocationResponse(reply)
+                if reply.invocation_id == "invocation-protocol"
+        )
+    }));
+    assert!(
+        messages.iter().any(|message| {
+            matches!(
+                message,
+                Server::InvocationEnd(end)
+                    if end.invocation_id == "invocation-protocol" && end.error.is_none()
+            )
+        }),
+        "{messages:?}"
+    );
 }

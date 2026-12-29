@@ -119,6 +119,11 @@ export interface PortSettings {
   service_port: number;
 }
 
+export interface ObservabilitySettings {
+  detailed: boolean;
+  detail_retention_days: number;
+}
+
 export interface StatisticsStorage {
   bytes: number;
   call_count: number;
@@ -748,8 +753,8 @@ export const api = {
     await request<void>("/desktop/open-external-url", { method: "POST", body: JSON.stringify({ url: url.toString() }) });
   },
   openExternalUrl: (url: string) => request<void>("/desktop/open-external-url", { method: "POST", body: JSON.stringify({ url }) }),
-  observability: () => request<{ detailed: boolean }>("/settings/observability"),
-  setObservability: (detailed: boolean) => request<{ detailed: boolean }>("/settings/observability", { method: "PUT", body: JSON.stringify({ detailed }) }),
+  observability: () => request<ObservabilitySettings>("/settings/observability"),
+  setObservability: (settings: ObservabilitySettings) => request<ObservabilitySettings>("/settings/observability", { method: "PUT", body: JSON.stringify(settings) }),
   ports: () => request<PortSettings>("/settings/ports"),
   setPorts: (settings: PortSettings) => request<PortSettings>("/settings/ports", { method: "PUT", body: JSON.stringify(settings) }),
   statisticsStorage: () => request<StatisticsStorage>("/settings/storage/statistics"),

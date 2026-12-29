@@ -69,6 +69,205 @@ async fn websocket_negotiates_the_run_inference_subprotocol() {
 }
 
 #[tokio::test]
+async fn websocket_decodes_compressed_requests_and_recovers_after_a_bad_payload() {
+    use std::io::Write;
+    let provider = Arc::new(ScriptedProvider::default());
+    provider
+        .responses
+        .lock()
+        .unwrap()
+        .extend((0..2).map(|_| Some(vec![Ok(ModelEvent::Done(FinishReason::Stop))])));
+    let (mut proxy, mut socket, model_id, _) = start(provider.clone()).await;
+    open_run(&mut socket, "compressed", &model_id).await;
+    let wire = invoke("plain", vec![core(ri::InferenceMessageRole::User, "hello")])
+        .request
+        .unwrap()
+        .encode_to_vec();
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    encoder.write_all(&wire).unwrap();
+    let gzip = encoder.finish().unwrap();
+    let zstd = zstd::encode_all(wire.as_slice(), 1).unwrap();
+    let size = wire.len() as u32;
+    for (seq, (encoding, decoded_size, data, valid)) in [
+        (2, size, vec![1, 2, 3], false),
+        (1, size + 1, zstd.clone(), false),
+        (2, u32::MAX, gzip.clone(), false),
+        (2, size, gzip, true),
+        (1, size, zstd, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = format!("compressed-{seq}");
+        let invoke = ri::RunInferenceInvokeModel {
+            invocation_id: id.clone(),
+            compressed_request: Some(ri::RunInferenceCompressedRequest {
+                encoding,
+                decoded_size,
+                data,
+            }),
+            ..Default::default()
+        };
+        send_inner(
+            &mut socket,
+            "compressed",
+            seq as u64 + 1,
+            Client::InvokeModel(invoke),
+        )
+        .await;
+        let (_, end) = invocation(&mut socket, "compressed", &id).await;
+        assert_eq!(end.error.is_none(), valid, "{id}: {:?}", end.error);
+    }
+    {
+        let calls = provider.calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].0.request.history, calls[1].0.request.history);
+        assert_eq!(calls[0].0.request.prompt.tools.len(), 2);
+    }
+    drop(socket);
+    proxy.stop().await;
+}
+
+#[tokio::test]
+async fn websocket_projects_integer_tool_constraints_and_keeps_fractional_values() {
+    use prost_types::value::Kind;
+    let provider = Arc::new(ScriptedProvider::default());
+    provider
+        .responses
+        .lock()
+        .unwrap()
+        .push_back(Some(vec![Ok(ModelEvent::Done(FinishReason::Stop))]));
+    let (mut proxy, mut socket, model_id, _) = start(provider.clone()).await;
+    open_run(&mut socket, "numbers", &model_id).await;
+    let mut request = invoke(
+        "numbers-1",
+        vec![core(ri::InferenceMessageRole::User, "test")],
+    );
+    let number = |value| prost_types::Value {
+        kind: Some(Kind::NumberValue(value)),
+    };
+    request.request.as_mut().unwrap().tools[0].parameters = Some(prost_types::Struct {
+        fields: [
+            ("minItems".into(), number(2.0)),
+            ("multipleOf".into(), number(0.5)),
+        ]
+        .into(),
+    });
+    send_inner(&mut socket, "numbers", 1, Client::InvokeModel(request)).await;
+    assert!(invocation(&mut socket, "numbers", "numbers-1")
+        .await
+        .1
+        .error
+        .is_none());
+    let params = provider.calls.lock().unwrap()[0].0.request.prompt.tools[0]
+        .parameters
+        .clone();
+    assert_eq!(params["minItems"].as_u64(), Some(2));
+    assert_eq!(params["multipleOf"], json!(0.5));
+    drop(socket);
+    proxy.stop().await;
+}
+
+#[tokio::test]
+async fn websocket_keeps_completed_tool_calls_when_client_replays_only_results() {
+    use ModelEvent::*;
+    let provider = Arc::new(ScriptedProvider::default());
+    provider.responses.lock().unwrap().push_back(Some(vec![
+        Ok(ToolCallStart {
+            index: 0,
+            call_id: "weather-id".into(),
+            name: "weather".into(),
+        }),
+        Ok(ToolCallArgumentsDelta {
+            index: 0,
+            delta: r#"{"city":"Oslo"}"#.into(),
+        }),
+        Ok(ToolCallEnd { index: 0 }),
+        Ok(Done(FinishReason::ToolUse)),
+    ]));
+    let (mut proxy, mut socket, model_id, _) = start(provider.clone()).await;
+    open_run(&mut socket, "replay", &model_id).await;
+    let user = core(ri::InferenceMessageRole::User, "Weather in Oslo");
+    send_inner(
+        &mut socket,
+        "replay",
+        1,
+        Client::InvokeModel(invoke("a", vec![user.clone()])),
+    )
+    .await;
+    assert!(invocation(&mut socket, "replay", "a")
+        .await
+        .1
+        .error
+        .is_none());
+    for (offset, (name, args, raw, expected_name, expected_args)) in [
+        ("weather", None, None, "weather", json!({"city":"Oslo"})),
+        (
+            "",
+            Some(prost_types::Struct::default()),
+            None,
+            "weather",
+            json!({}),
+        ),
+        (
+            "",
+            None,
+            Some(r#"{"city":"Rome"}"#),
+            "weather",
+            json!({"city":"Rome"}),
+        ),
+        ("time", None, None, "time", json!({})),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        provider
+            .responses
+            .lock()
+            .unwrap()
+            .push_back(Some(vec![Ok(Done(FinishReason::Stop))]));
+        let id = format!("replay-{offset}");
+        let echo = ri::InferenceCoreMessage {
+            role: ri::InferenceMessageRole::Tool as i32,
+            content: Some(Content::ToolContent(ri::InferenceToolResultContent {
+                parts: vec![result("weather-id", expected_name, "Clear")],
+            })),
+            tool_calls: vec![ri::InferenceToolCall {
+                tool_call_id: "weather-id".into(),
+                tool_name: name.into(),
+                args,
+                raw_tool_call_args: raw.map(str::to_owned),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        send_inner(
+            &mut socket,
+            "replay",
+            2 + offset as u64,
+            Client::InvokeModel(invoke(&id, vec![user.clone(), echo])),
+        )
+        .await;
+        assert!(invocation(&mut socket, "replay", &id)
+            .await
+            .1
+            .error
+            .is_none());
+        let calls = provider.calls.lock().unwrap();
+        let history = &calls[offset + 1].0.request.history;
+        assert_eq!(history.len(), 3);
+        let ProjectedContent::Assistant { calls, .. } = &history[1].content else {
+            panic!("missing assistant tool call");
+        };
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].name, expected_name);
+        assert_eq!(calls[0].arguments, expected_args);
+    }
+    drop(socket);
+    proxy.stop().await;
+}
+
+#[tokio::test]
 async fn websocket_tool_round_preserves_history_and_routes_indexed_deltas() {
     use ModelEvent::*;
     let replay = crate::model::ProviderReplayState {
@@ -237,6 +436,96 @@ async fn websocket_tool_round_preserves_history_and_routes_indexed_deltas() {
 }
 
 #[tokio::test]
+async fn websocket_conflicting_start_does_not_disconnect_active_runs() {
+    let provider = Arc::new(ScriptedProvider::default());
+    provider.responses.lock().unwrap().push_back(None);
+    let (mut proxy, mut socket, model_id, _) = start(provider.clone()).await;
+    open_run(&mut socket, "active", &model_id).await;
+    send_inner(
+        &mut socket,
+        "active",
+        1,
+        Client::InvokeModel(invoke(
+            "first",
+            vec![core(ri::InferenceMessageRole::User, "still running")],
+        )),
+    )
+    .await;
+    assert!(matches!(
+        next_inner(&mut socket, "active").await,
+        Server::InvocationResponse(_)
+    ));
+    let token = provider.calls.lock().unwrap()[0].1.clone();
+    open_run(&mut socket, "other", &model_id).await;
+    let conflict = ri::AgentWebSocketRunIdentity {
+        run_id: "other".into(),
+        request_id: "conflicting-request".into(),
+    };
+    send(
+        &mut socket,
+        ClientFrame::RunStart(ri::AgentWebSocketRunStart {
+            identity: Some(conflict.clone()),
+        }),
+    )
+    .await;
+    let Some(ServerFrame::RunEnd(rejection)) = recv(&mut socket).await.frame else {
+        panic!("expected a rejection for the conflicting request");
+    };
+    assert_eq!(rejection.identity, Some(conflict));
+    assert!(rejection
+        .trailers
+        .iter()
+        .any(|h| h.name == "grpc-status" && h.value == "3"));
+    for (run_id, sequence) in [("active", 2), ("other", 1)] {
+        send_inner(
+            &mut socket,
+            run_id,
+            sequence,
+            Client::ClientHeartbeat(Default::default()),
+        )
+        .await;
+        assert!(matches!(
+            next_inner(&mut socket, run_id).await,
+            Server::Heartbeat(_)
+        ));
+    }
+    assert!(!token.is_cancelled());
+    drop(socket);
+    proxy.stop().await;
+}
+
+#[tokio::test]
+async fn websocket_keeps_the_first_invocation_conversation_for_followups() {
+    let provider = Arc::new(ScriptedProvider::default());
+    for _ in 0..2 {
+        provider
+            .responses
+            .lock()
+            .unwrap()
+            .push_back(Some(vec![Ok(ModelEvent::Done(FinishReason::Stop))]));
+    }
+    let (mut proxy, mut socket, model_id, _) = start(provider.clone()).await;
+    open_run_with_conversation(&mut socket, "late", &model_id, String::new()).await;
+    for sequence in 1..=2 {
+        let id = format!("call-{sequence}");
+        let mut request = invoke(&id, vec![core(ri::InferenceMessageRole::User, &id)]);
+        if sequence == 1 {
+            request.request.as_mut().unwrap().conversation_id = Some("first-conversation".into());
+        }
+        send_inner(&mut socket, "late", sequence, Client::InvokeModel(request)).await;
+        assert!(invocation(&mut socket, "late", &id).await.1.error.is_none());
+    }
+    {
+        let calls = provider.calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert!(calls.iter().all(|(call, _)| call.use_conversation_cache_key
+            && call.conversation_id == "first-conversation"));
+    }
+    drop(socket);
+    proxy.stop().await;
+}
+
+#[tokio::test]
 async fn websocket_cancels_one_invocation_and_disconnect_cancels_the_others() {
     let provider = Arc::new(ScriptedProvider::default());
     provider.responses.lock().unwrap().extend([None, None]);
@@ -279,7 +568,9 @@ async fn websocket_cancels_one_invocation_and_disconnect_cancels_the_others() {
         &mut socket,
         "two",
         2,
-        Client::ClientHeartbeat(ri::RunInferenceClientHeartbeat {}),
+        Client::ClientHeartbeat(ri::RunInferenceClientHeartbeat {
+            ..Default::default()
+        }),
     )
     .await;
     assert!(matches!(
@@ -329,7 +620,10 @@ async fn websocket_reports_context_and_upstream_size_errors_in_chinese() {
         &mut socket,
         "errors",
         3,
-        Client::FinishRun(ri::RunInferenceFinishRun { aborted: false }),
+        Client::FinishRun(ri::RunInferenceFinishRun {
+            aborted: false,
+            ..Default::default()
+        }),
     )
     .await;
     assert_run_end(&mut socket, "errors", "0").await;
@@ -593,6 +887,15 @@ async fn recv(socket: &mut Socket) -> ri::AgentWebSocketServerFrame {
 }
 
 async fn open_run(socket: &mut Socket, id: &str, model_id: &str) {
+    open_run_with_conversation(socket, id, model_id, format!("conversation-{id}")).await;
+}
+
+async fn open_run_with_conversation(
+    socket: &mut Socket,
+    id: &str,
+    model_id: &str,
+    conversation_id: String,
+) {
     let identity = ri::AgentWebSocketRunIdentity {
         run_id: id.into(),
         request_id: format!("request-{id}"),
@@ -613,11 +916,12 @@ async fn open_run(socket: &mut Socket, id: &str, model_id: &str) {
         id,
         0,
         Client::RunRequest(ri::RunInferenceRunRequest {
-            conversation_id: format!("conversation-{id}"),
+            conversation_id,
             requested_model: Some(ri::InferenceRequestedModel {
                 model_id: model_id.into(),
                 ..Default::default()
             }),
+            ..Default::default()
         }),
     )
     .await;
@@ -636,6 +940,7 @@ async fn send_inner(socket: &mut Socket, run_id: &str, sequence: u64, message: C
             sequence,
             message: ri::RunInferenceClientMessage {
                 message: Some(message),
+                append_seq: 0,
             }
             .encode_to_vec(),
         }),

@@ -8,7 +8,6 @@ import "./styles/globals.scss";
 
 initializeI18n();
 applyTheme(appStore.getSnapshot().theme);
-void appStore.refresh();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <I18nRoot />,

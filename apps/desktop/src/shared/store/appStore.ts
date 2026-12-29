@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { api, type CursorHarnessStatus, type LicenseStatus, type LlmCall, type Model, type ModelInput, type Overview, type PluginDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings } from "../api";
+import { api, type CursorHarnessStatus, type LicenseStatus, type LlmCall, type Model, type ModelInput, type ObservabilitySettings, type Overview, type PluginDescriptor, type PluginRuntimeStatus, type PortSettings, type TokenPricingSettings } from "../api";
 import { applyTheme, isThemeId, type ThemeId } from "../theme/theme";
 
 export const DEFAULT_TOKEN_PRICING: TokenPricingSettings = {
@@ -13,7 +13,7 @@ export type AppSnapshot = {
   models: Model[];
   calls: LlmCall[];
   overview: Overview;
-  detailed: boolean;
+  observability: ObservabilitySettings | null;
   ports: PortSettings;
   pricing: TokenPricingSettings;
   busy: boolean;
@@ -49,7 +49,7 @@ let snapshot: AppSnapshot = {
     token_usage_granularity: "day",
     token_usage_series: [],
   },
-  detailed: false,
+  observability: null,
   ports: { proxy_port: 0, service_port: 0 },
   pricing: DEFAULT_TOKEN_PRICING,
   busy: false,
@@ -72,6 +72,7 @@ let snapshot: AppSnapshot = {
 };
 
 const listeners = new Set<() => void>();
+let pendingObservability: ObservabilitySettings | null = null;
 
 function update(patch: Partial<AppSnapshot>) {
   snapshot = { ...snapshot, ...patch };
@@ -95,6 +96,7 @@ export const appStore = {
   getSnapshot: () => snapshot,
 
   async refresh() {
+    const previousObservability = snapshot.observability;
     update({ busy: true, error: null });
     try {
       const [models, calls, overview, settings, ports, pricing, cursorHarness, pluginRuntime, plugins, license] = await Promise.all([
@@ -109,7 +111,10 @@ export const appStore = {
         api.plugins(),
         api.licenseStatus().catch(() => snapshot.license),
       ]);
-      update({ models, calls, overview, detailed: settings.detailed, ports, pricing, cursorHarness, pluginRuntime, plugins, license });
+      const observability = !pendingObservability && snapshot.observability === previousObservability
+        ? settings
+        : snapshot.observability;
+      update({ models, calls, overview, observability, ports, pricing, cursorHarness, pluginRuntime, plugins, license });
     } catch (cause) {
       update({ error: cause instanceof Error ? cause.message : String(cause) });
     } finally {
@@ -296,8 +301,29 @@ export const appStore = {
   async openCallDetails(callId: string) {
     await perform(() => api.openCallDetails(callId));
   },
-  async updateDetailed(detailed: boolean) {
-    await perform(async () => update(await api.setObservability(detailed)));
+  async updateObservability(change: Partial<ObservabilitySettings>) {
+    let saved = snapshot.observability;
+    if (!saved) return;
+    const saving = pendingObservability !== null;
+    pendingObservability = { ...saved, ...change };
+    update({ observability: pendingObservability, error: null });
+    if (saving) return;
+
+    // Both controls share one PUT. While it runs, merge edits into the next request.
+    while (pendingObservability) {
+      const requested: ObservabilitySettings = pendingObservability;
+      try {
+        saved = await api.setObservability(requested);
+      } catch (cause) {
+        if (pendingObservability === requested) {
+          update({ error: cause instanceof Error ? cause.message : String(cause) });
+        }
+      }
+      if (pendingObservability === requested) {
+        pendingObservability = null;
+        update({ observability: saved });
+      }
+    }
   },
   async updatePorts(ports: PortSettings) {
     try {

@@ -33,7 +33,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 857,
+          "line": 858,
           "column": 38
         }
       ]
@@ -45,7 +45,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 828,
+          "line": 829,
           "column": 13
         }
       ]
@@ -69,7 +69,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1159,
+          "line": 1160,
           "column": 49
         }
       ]
@@ -109,7 +109,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 488,
+          "line": 489,
           "column": 95
         }
       ]
@@ -152,7 +152,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1096,
+          "line": 1097,
           "column": 20
         }
       ]
@@ -180,7 +180,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 354,
+          "line": 355,
           "column": 46
         }
       ]
@@ -217,7 +217,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 160,
+          "line": 163,
           "column": 82
         },
         {
@@ -347,7 +347,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1331,
+          "line": 1333,
           "column": 16
         }
       ]
@@ -410,7 +410,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 350,
+          "line": 351,
           "column": 14
         }
       ]
@@ -422,7 +422,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1471,
+          "line": 1473,
           "column": 118
         }
       ]
@@ -467,7 +467,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 281,
+          "line": 282,
           "column": 35
         }
       ]
@@ -479,7 +479,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 603,
+          "line": 604,
           "column": 58
         }
       ]
@@ -491,12 +491,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 652,
+          "line": 653,
           "column": 47
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 670,
+          "line": 671,
           "column": 47
         },
         {
@@ -557,7 +557,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 719,
+          "line": 720,
           "column": 23
         }
       ]
@@ -569,7 +569,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 91,
+          "line": 93,
           "column": 38
         }
       ]
@@ -598,7 +598,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 254,
+          "line": 257,
           "column": 26
         }
       ]
@@ -659,7 +659,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 355,
+          "line": 356,
           "column": 45
         }
       ]
@@ -671,7 +671,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 860,
+          "line": 861,
           "column": 39
         }
       ]
@@ -695,7 +695,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 366,
+          "line": 367,
           "column": 77
         }
       ]
@@ -724,7 +724,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 639,
+          "line": 640,
           "column": 15
         }
       ]
@@ -789,7 +789,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 721,
+          "line": 722,
           "column": 23
         }
       ]
@@ -801,7 +801,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1214,
+          "line": 1215,
           "column": 21
         }
       ]
@@ -837,7 +837,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1418,
+          "line": 1420,
           "column": 15
         }
       ]
@@ -849,7 +849,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 353,
+          "line": 354,
           "column": 105
         }
       ]
@@ -861,7 +861,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 207,
+          "line": 208,
           "column": 31
         }
       ]
@@ -873,7 +873,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 352,
+          "line": 353,
           "column": 76
         }
       ]
@@ -885,7 +885,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1126,
+          "line": 1127,
           "column": 17
         }
       ]
@@ -914,7 +914,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 364,
+          "line": 365,
           "column": 109
         }
       ]
@@ -1003,7 +1003,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1150,
+          "line": 1151,
           "column": 62
         }
       ]
@@ -1015,7 +1015,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 588,
+          "line": 589,
           "column": 53
         }
       ]
@@ -1027,7 +1027,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1456,
+          "line": 1458,
           "column": 49
         }
       ]
@@ -1056,7 +1056,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1108,
+          "line": 1109,
           "column": 36
         }
       ]
@@ -1068,7 +1068,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 858,
+          "line": 859,
           "column": 14
         }
       ]
@@ -1182,7 +1182,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 258,
+          "line": 262,
           "column": 60
         }
       ]
@@ -1208,17 +1208,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 61,
+          "line": 63,
           "column": 42
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 165,
+          "line": 168,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 192,
+          "line": 195,
           "column": 58
         }
       ]
@@ -1266,7 +1266,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 870,
+          "line": 871,
           "column": 7
         }
       ]
@@ -1278,7 +1278,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1014,
+          "line": 1015,
           "column": 37
         }
       ]
@@ -1327,12 +1327,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1025,
+          "line": 1026,
           "column": 20
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1081,
+          "line": 1082,
           "column": 23
         }
       ]
@@ -1358,7 +1358,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 231,
+          "line": 234,
           "column": 43
         }
       ]
@@ -1399,8 +1399,20 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 366,
+          "line": 367,
           "column": 39
+        }
+      ]
+    },
+    "22b569a627b5fe33": {
+      "source": "关闭（默认）",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/DetailRetentionSetting.tsx",
+          "line": 20,
+          "column": 34
         }
       ]
     },
@@ -1411,7 +1423,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 116,
+          "line": 118,
           "column": 15
         }
       ]
@@ -1435,7 +1447,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 281,
+          "line": 285,
           "column": 24
         }
       ]
@@ -1461,7 +1473,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1316,
+          "line": 1318,
           "column": 16
         }
       ]
@@ -1485,7 +1497,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 723,
+          "line": 724,
           "column": 23
         }
       ]
@@ -1497,7 +1509,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 966,
+          "line": 967,
           "column": 24
         }
       ]
@@ -1509,7 +1521,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 874,
+          "line": 875,
           "column": 7
         }
       ]
@@ -1524,7 +1536,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1123,
+          "line": 1124,
           "column": 35
         }
       ]
@@ -1536,7 +1548,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1411,
+          "line": 1413,
           "column": 14
         }
       ]
@@ -1548,7 +1560,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 280,
+          "line": 281,
           "column": 27
         }
       ]
@@ -1560,7 +1572,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 985,
+          "line": 986,
           "column": 20
         }
       ]
@@ -1639,7 +1651,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1306,
+          "line": 1308,
           "column": 23
         },
         {
@@ -1685,12 +1697,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1318,
+          "line": 1320,
           "column": 22
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1511,
+          "line": 1513,
           "column": 22
         },
         {
@@ -1745,12 +1757,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 156,
+          "line": 159,
           "column": 81
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 273,
+          "line": 277,
           "column": 22
         },
         {
@@ -1803,7 +1815,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 749,
+          "line": 750,
           "column": 28
         }
       ]
@@ -1844,7 +1856,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 735,
+          "line": 736,
           "column": 23
         }
       ]
@@ -1933,7 +1945,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 313,
+          "line": 314,
           "column": 13
         },
         {
@@ -2020,7 +2032,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 858,
+          "line": 859,
           "column": 75
         }
       ]
@@ -2037,7 +2049,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 216,
+          "line": 219,
           "column": 27
         }
       ]
@@ -2049,7 +2061,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1407,
+          "line": 1409,
           "column": 56
         }
       ]
@@ -2061,7 +2073,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 364,
+          "line": 365,
           "column": 38
         }
       ]
@@ -2129,7 +2141,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 283,
+          "line": 287,
           "column": 42
         }
       ]
@@ -2141,7 +2153,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 306,
+          "line": 307,
           "column": 13
         }
       ]
@@ -2170,7 +2182,7 @@
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 273,
+          "line": 274,
           "column": 49
         }
       ]
@@ -2267,7 +2279,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 265,
+          "line": 269,
           "column": 14
         }
       ]
@@ -2296,7 +2308,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 216,
+          "line": 219,
           "column": 39
         }
       ]
@@ -2363,7 +2375,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1111,
+          "line": 1112,
           "column": 40
         }
       ]
@@ -2375,12 +2387,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 223,
+          "line": 226,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 229,
+          "line": 232,
           "column": 26
         }
       ]
@@ -2392,7 +2404,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 757,
+          "line": 758,
           "column": 15
         }
       ]
@@ -2404,7 +2416,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 945,
+          "line": 946,
           "column": 57
         }
       ]
@@ -2445,37 +2457,37 @@
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1250,
+          "line": 1251,
           "column": 21
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1275,
+          "line": 1276,
           "column": 21
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1334,
+          "line": 1336,
           "column": 21
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1385,
+          "line": 1387,
           "column": 21
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1395,
+          "line": 1397,
           "column": 21
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1406,
+          "line": 1408,
           "column": 21
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1444,
+          "line": 1446,
           "column": 21
         },
         {
@@ -2514,7 +2526,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1172,
+          "line": 1173,
           "column": 20
         }
       ]
@@ -2526,7 +2538,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 131,
+          "line": 133,
           "column": 66
         }
       ]
@@ -2538,7 +2550,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 249,
+          "line": 252,
           "column": 52
         }
       ]
@@ -2552,7 +2564,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1123,
+          "line": 1124,
           "column": 125
         }
       ]
@@ -2564,7 +2576,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 354,
+          "line": 355,
           "column": 96
         }
       ]
@@ -2576,7 +2588,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1325,
+          "line": 1327,
           "column": 15
         }
       ]
@@ -2682,7 +2694,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1125,
+          "line": 1126,
           "column": 17
         }
       ]
@@ -2694,7 +2706,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1374,
+          "line": 1376,
           "column": 17
         }
       ]
@@ -2739,7 +2751,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 875,
+          "line": 876,
           "column": 7
         }
       ]
@@ -2830,7 +2842,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1454,
+          "line": 1456,
           "column": 49
         },
         {
@@ -2874,7 +2886,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 841,
+          "line": 842,
           "column": 54
         }
       ]
@@ -2935,7 +2947,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 923,
+          "line": 924,
           "column": 41
         }
       ]
@@ -2976,7 +2988,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 354,
+          "line": 355,
           "column": 18
         }
       ]
@@ -3012,7 +3024,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1475,
+          "line": 1477,
           "column": 28
         }
       ]
@@ -3041,7 +3053,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 299,
+          "line": 300,
           "column": 13
         }
       ]
@@ -3097,17 +3109,17 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 360,
+          "line": 361,
           "column": 12
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1222,
+          "line": 1223,
           "column": 129
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1254,
+          "line": 1255,
           "column": 129
         }
       ]
@@ -3157,7 +3169,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 365,
+          "line": 366,
           "column": 44
         }
       ]
@@ -3174,7 +3186,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 59,
+          "line": 65,
           "column": 51
         }
       ]
@@ -3198,7 +3210,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 154,
+          "line": 157,
           "column": 26
         }
       ]
@@ -3263,7 +3275,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 680,
+          "line": 681,
           "column": 15
         }
       ]
@@ -3321,7 +3333,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1120,
+          "line": 1121,
           "column": 52
         }
       ]
@@ -3333,7 +3345,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 813,
+          "line": 814,
           "column": 15
         }
       ]
@@ -3345,7 +3357,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1431,
+          "line": 1433,
           "column": 17
         }
       ]
@@ -3357,7 +3369,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 209,
+          "line": 212,
           "column": 78
         }
       ]
@@ -3420,7 +3432,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 595,
+          "line": 596,
           "column": 51
         }
       ]
@@ -3432,7 +3444,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 213,
+          "line": 216,
           "column": 21
         }
       ]
@@ -3487,7 +3499,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1305,
+          "line": 1307,
           "column": 22
         },
         {
@@ -3516,7 +3528,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 363,
+          "line": 364,
           "column": 43
         }
       ]
@@ -3564,7 +3576,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 934,
+          "line": 935,
           "column": 27
         }
       ]
@@ -3588,7 +3600,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 365,
+          "line": 366,
           "column": 16
         }
       ]
@@ -3667,7 +3679,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 366,
+          "line": 367,
           "column": 16
         }
       ]
@@ -3748,7 +3760,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1196,
+          "line": 1197,
           "column": 56
         }
       ]
@@ -3794,12 +3806,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 486,
+          "line": 487,
           "column": 100
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 894,
+          "line": 895,
           "column": 22
         }
       ]
@@ -3825,12 +3837,12 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 733,
+          "line": 738,
           "column": 43
         },
         {
           "file": "shared/api.ts",
-          "line": 738,
+          "line": 743,
           "column": 43
         }
       ]
@@ -3842,7 +3854,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 352,
+          "line": 353,
           "column": 18
         }
       ]
@@ -3928,7 +3940,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 570,
+          "line": 571,
           "column": 7
         }
       ]
@@ -3969,7 +3981,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 91,
+          "line": 93,
           "column": 55
         }
       ]
@@ -3981,7 +3993,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 204,
+          "line": 205,
           "column": 29
         }
       ]
@@ -4005,22 +4017,22 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1031,
+          "line": 1032,
           "column": 27
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1032,
+          "line": 1033,
           "column": 22
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1273,
+          "line": 1274,
           "column": 16
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 34,
+          "line": 40,
           "column": 47
         }
       ]
@@ -4032,7 +4044,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 858,
+          "line": 859,
           "column": 56
         }
       ]
@@ -4044,7 +4056,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1053,
+          "line": 1054,
           "column": 22
         }
       ]
@@ -4107,7 +4119,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 353,
+          "line": 354,
           "column": 40
         }
       ]
@@ -4136,7 +4148,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 867,
+          "line": 868,
           "column": 7
         }
       ]
@@ -4170,7 +4182,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 485,
+          "line": 486,
           "column": 75
         }
       ]
@@ -4182,7 +4194,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1319,
+          "line": 1321,
           "column": 41
         }
       ]
@@ -4194,7 +4206,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1312,
+          "line": 1314,
           "column": 13
         },
         {
@@ -4228,7 +4240,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 889,
+          "line": 890,
           "column": 20
         }
       ]
@@ -4266,7 +4278,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 208,
+          "line": 209,
           "column": 31
         }
       ]
@@ -4278,12 +4290,12 @@
       "refs": [
         {
           "file": "shared/store/appStore.ts",
-          "line": 261,
+          "line": 266,
           "column": 23
         },
         {
           "file": "shared/store/appStore.ts",
-          "line": 268,
+          "line": 273,
           "column": 25
         }
       ]
@@ -4295,7 +4307,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 144,
+          "line": 146,
           "column": 16
         }
       ]
@@ -4336,7 +4348,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 723,
+          "line": 728,
           "column": 43
         }
       ]
@@ -4348,7 +4360,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1519,
+          "line": 1521,
           "column": 17
         }
       ]
@@ -4382,17 +4394,17 @@
         },
         {
           "file": "shared/api.ts",
-          "line": 622,
+          "line": 627,
           "column": 24
         },
         {
           "file": "shared/api.ts",
-          "line": 630,
+          "line": 635,
           "column": 39
         },
         {
           "file": "shared/api.ts",
-          "line": 661,
+          "line": 666,
           "column": 32
         }
       ]
@@ -4404,7 +4416,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 241,
+          "line": 244,
           "column": 26
         }
       ]
@@ -4428,7 +4440,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 719,
+          "line": 724,
           "column": 43
         }
       ]
@@ -4452,7 +4464,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 274,
+          "line": 278,
           "column": 23
         }
       ]
@@ -4493,7 +4505,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1441,
+          "line": 1443,
           "column": 16
         }
       ]
@@ -4541,12 +4553,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 860,
+          "line": 861,
           "column": 14
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1349,
+          "line": 1351,
           "column": 16
         }
       ]
@@ -4558,7 +4570,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 717,
+          "line": 718,
           "column": 23
         }
       ]
@@ -4570,7 +4582,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1480,
+          "line": 1482,
           "column": 28
         }
       ]
@@ -4609,7 +4621,7 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 728,
+          "line": 733,
           "column": 43
         }
       ]
@@ -4621,12 +4633,12 @@
       "refs": [
         {
           "file": "shared/api.ts",
-          "line": 590,
+          "line": 595,
           "column": 21
         },
         {
           "file": "shared/api.ts",
-          "line": 619,
+          "line": 624,
           "column": 21
         }
       ]
@@ -4650,7 +4662,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 364,
+          "line": 365,
           "column": 74
         }
       ]
@@ -4738,7 +4750,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 516,
+          "line": 517,
           "column": 7
         }
       ]
@@ -4791,7 +4803,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 206,
+          "line": 207,
           "column": 30
         }
       ]
@@ -4830,7 +4842,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 355,
+          "line": 356,
           "column": 18
         }
       ]
@@ -4842,7 +4854,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1366,
+          "line": 1368,
           "column": 23
         }
       ]
@@ -4890,7 +4902,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1303,
+          "line": 1305,
           "column": 16
         },
         {
@@ -4919,7 +4931,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1111,
+          "line": 1112,
           "column": 29
         }
       ]
@@ -4931,7 +4943,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1501,
+          "line": 1503,
           "column": 16
         },
         {
@@ -4970,12 +4982,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 856,
+          "line": 857,
           "column": 14
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1393,
+          "line": 1395,
           "column": 16
         }
       ]
@@ -4987,7 +4999,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 30,
+          "line": 36,
           "column": 29
         }
       ]
@@ -4999,7 +5011,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 212,
+          "line": 215,
           "column": 22
         }
       ]
@@ -5054,7 +5066,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 784,
+          "line": 785,
           "column": 53
         }
       ]
@@ -5066,7 +5078,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 327,
+          "line": 328,
           "column": 13
         }
       ]
@@ -5102,7 +5114,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1215,
+          "line": 1216,
           "column": 22
         }
       ]
@@ -5140,7 +5152,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 29,
+          "line": 35,
           "column": 39
         }
       ]
@@ -5164,12 +5176,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 518,
+          "line": 519,
           "column": 7
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1168,
+          "line": 1169,
           "column": 20
         }
       ]
@@ -5181,7 +5193,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 134,
+          "line": 136,
           "column": 7
         }
       ]
@@ -5193,7 +5205,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 855,
+          "line": 856,
           "column": 14
         }
       ]
@@ -5205,7 +5217,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1120,
+          "line": 1121,
           "column": 39
         }
       ]
@@ -5217,7 +5229,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1512,
+          "line": 1514,
           "column": 30
         }
       ]
@@ -5234,7 +5246,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 59,
+          "line": 65,
           "column": 62
         }
       ]
@@ -5316,7 +5328,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1319,
+          "line": 1321,
           "column": 53
         }
       ]
@@ -5340,7 +5352,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1093,
+          "line": 1094,
           "column": 14
         }
       ]
@@ -5378,17 +5390,17 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 861,
+          "line": 862,
           "column": 14
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1210,
+          "line": 1211,
           "column": 16
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1247,
+          "line": 1248,
           "column": 16
         }
       ]
@@ -5463,7 +5475,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1010,
+          "line": 1011,
           "column": 16
         }
       ]
@@ -5475,7 +5487,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 824,
+          "line": 825,
           "column": 15
         }
       ]
@@ -5487,7 +5499,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 752,
+          "line": 753,
           "column": 37
         },
         {
@@ -5590,7 +5602,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 220,
+          "line": 223,
           "column": 26
         }
       ]
@@ -5619,7 +5631,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 273,
+          "line": 274,
           "column": 39
         }
       ]
@@ -5655,7 +5667,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 54,
+          "line": 56,
           "column": 34
         }
       ]
@@ -5693,7 +5705,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 861,
+          "line": 862,
           "column": 43
         }
       ]
@@ -5717,7 +5729,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 872,
+          "line": 873,
           "column": 7
         },
         {
@@ -5768,7 +5780,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1476,
+          "line": 1478,
           "column": 28
         }
       ]
@@ -5810,7 +5822,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 157,
+          "line": 160,
           "column": 133
         },
         {
@@ -5858,7 +5870,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 279,
+          "line": 280,
           "column": 29
         }
       ]
@@ -5949,12 +5961,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1422,
+          "line": 1424,
           "column": 77
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1426,
+          "line": 1428,
           "column": 73
         }
       ]
@@ -5966,7 +5978,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1198,
+          "line": 1199,
           "column": 14
         }
       ]
@@ -6021,7 +6033,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 546,
+          "line": 547,
           "column": 59
         }
       ]
@@ -6067,7 +6079,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1229,
+          "line": 1230,
           "column": 20
         }
       ]
@@ -6096,7 +6108,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 748,
+          "line": 749,
           "column": 28
         }
       ]
@@ -6183,17 +6195,17 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 989,
+          "line": 990,
           "column": 27
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 990,
+          "line": 991,
           "column": 22
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1509,
+          "line": 1511,
           "column": 16
         }
       ]
@@ -6217,7 +6229,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1434,
+          "line": 1436,
           "column": 17
         }
       ]
@@ -6245,12 +6257,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1002,
+          "line": 1003,
           "column": 27
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1003,
+          "line": 1004,
           "column": 22
         }
       ]
@@ -6289,12 +6301,12 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 70,
+          "line": 76,
           "column": 64
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 70,
+          "line": 76,
           "column": 125
         }
       ]
@@ -6332,6 +6344,20 @@
           "file": "features/settings/TabSettingsCard.tsx",
           "line": 59,
           "column": 41
+        }
+      ]
+    },
+    "b1310f558df048c3": {
+      "source": "保留 {days} 天",
+      "kind": "template",
+      "placeholders": [
+        "days"
+      ],
+      "refs": [
+        {
+          "file": "features/settings/DetailRetentionSetting.tsx",
+          "line": 21,
+          "column": 73
         }
       ]
     },
@@ -6388,7 +6414,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1512,
+          "line": 1514,
           "column": 42
         }
       ]
@@ -6436,7 +6462,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1108,
+          "line": 1109,
           "column": 71
         }
       ]
@@ -6513,7 +6539,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 131,
+          "line": 133,
           "column": 45
         }
       ]
@@ -6539,7 +6565,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 257,
+          "line": 261,
           "column": 22
         }
       ]
@@ -6551,7 +6577,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 728,
+          "line": 729,
           "column": 53
         }
       ]
@@ -6563,7 +6589,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 904,
+          "line": 905,
           "column": 27
         }
       ]
@@ -6662,22 +6688,22 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 565,
+          "line": 566,
           "column": 27
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 602,
+          "line": 603,
           "column": 27
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 923,
+          "line": 924,
           "column": 61
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1527,
+          "line": 1529,
           "column": 28
         }
       ]
@@ -6733,7 +6759,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 249,
+          "line": 252,
           "column": 40
         }
       ]
@@ -6759,7 +6785,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 352,
+          "line": 353,
           "column": 110
         }
       ]
@@ -6771,7 +6797,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1041,
+          "line": 1042,
           "column": 22
         }
       ]
@@ -6783,7 +6809,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 734,
+          "line": 735,
           "column": 26
         }
       ]
@@ -6797,12 +6823,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 729,
+          "line": 730,
           "column": 26
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 753,
+          "line": 754,
           "column": 26
         }
       ]
@@ -6814,12 +6840,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 859,
+          "line": 860,
           "column": 14
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1403,
+          "line": 1405,
           "column": 16
         }
       ]
@@ -6860,7 +6886,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1060,
+          "line": 1061,
           "column": 22
         }
       ]
@@ -6898,12 +6924,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 278,
+          "line": 279,
           "column": 30
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 282,
+          "line": 283,
           "column": 61
         },
         {
@@ -6920,7 +6946,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 334,
+          "line": 335,
           "column": 13
         }
       ]
@@ -6999,7 +7025,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 659,
+          "line": 660,
           "column": 37
         }
       ]
@@ -7011,7 +7037,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1474,
+          "line": 1476,
           "column": 28
         }
       ]
@@ -7047,7 +7073,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 703,
+          "line": 704,
           "column": 38
         }
       ]
@@ -7112,7 +7138,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1493,
+          "line": 1495,
           "column": 16
         },
         {
@@ -7175,7 +7201,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 865,
+          "line": 866,
           "column": 7
         }
       ]
@@ -7199,7 +7225,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1466,
+          "line": 1468,
           "column": 91
         }
       ]
@@ -7211,7 +7237,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 205,
+          "line": 206,
           "column": 32
         }
       ]
@@ -7223,7 +7249,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 869,
+          "line": 870,
           "column": 7
         }
       ]
@@ -7252,12 +7278,12 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 142,
+          "line": 144,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 148,
+          "line": 150,
           "column": 20
         }
       ]
@@ -7269,12 +7295,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 935,
+          "line": 936,
           "column": 22
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 943,
+          "line": 944,
           "column": 62
         }
       ]
@@ -7286,7 +7312,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 179,
+          "line": 182,
           "column": 21
         }
       ]
@@ -7298,7 +7324,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1040,
+          "line": 1041,
           "column": 27
         }
       ]
@@ -7322,7 +7348,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 893,
+          "line": 894,
           "column": 27
         }
       ]
@@ -7334,7 +7360,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1407,
+          "line": 1409,
           "column": 44
         }
       ]
@@ -7348,7 +7374,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 742,
+          "line": 743,
           "column": 27
         }
       ]
@@ -7384,7 +7410,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 133,
+          "line": 135,
           "column": 7
         }
       ]
@@ -7442,7 +7468,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 321,
+          "line": 322,
           "column": 15
         }
       ]
@@ -7454,7 +7480,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 841,
+          "line": 842,
           "column": 29
         },
         {
@@ -7512,7 +7538,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1159,
+          "line": 1160,
           "column": 61
         }
       ]
@@ -7558,7 +7584,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1108,
+          "line": 1109,
           "column": 91
         }
       ]
@@ -7608,7 +7634,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 364,
+          "line": 365,
           "column": 16
         }
       ]
@@ -7634,7 +7660,7 @@
       "refs": [
         {
           "file": "shell/AppLayout.tsx",
-          "line": 39,
+          "line": 45,
           "column": 54
         }
       ]
@@ -7670,7 +7696,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 363,
+          "line": 364,
           "column": 102
         }
       ]
@@ -7752,7 +7778,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 855,
+          "line": 856,
           "column": 76
         }
       ]
@@ -7764,7 +7790,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 700,
+          "line": 701,
           "column": 15
         }
       ]
@@ -7788,7 +7814,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 841,
+          "line": 842,
           "column": 64
         }
       ]
@@ -7812,7 +7838,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 715,
+          "line": 716,
           "column": 23
         }
       ]
@@ -7824,7 +7850,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 856,
+          "line": 857,
           "column": 38
         }
       ]
@@ -7889,12 +7915,12 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 293,
+          "line": 297,
           "column": 30
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 32,
+          "line": 38,
           "column": 29
         }
       ]
@@ -7906,7 +7932,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 353,
+          "line": 354,
           "column": 18
         }
       ]
@@ -7935,7 +7961,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1522,
+          "line": 1524,
           "column": 21
         }
       ]
@@ -7971,7 +7997,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1006,
+          "line": 1007,
           "column": 81
         }
       ]
@@ -7983,7 +8009,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1107,
+          "line": 1108,
           "column": 20
         }
       ]
@@ -8062,7 +8088,7 @@
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 282,
+          "line": 283,
           "column": 71
         }
       ]
@@ -8076,7 +8102,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 756,
+          "line": 757,
           "column": 25
         }
       ]
@@ -8143,7 +8169,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 361,
+          "line": 362,
           "column": 12
         }
       ]
@@ -8155,7 +8181,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1479,
+          "line": 1481,
           "column": 28
         }
       ]
@@ -8203,17 +8229,17 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 349,
+          "line": 350,
           "column": 14
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1223,
+          "line": 1224,
           "column": 125
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1255,
+          "line": 1256,
           "column": 125
         }
       ]
@@ -8227,6 +8253,18 @@
           "file": "features/models/CursorModelEditor.tsx",
           "line": 100,
           "column": 54
+        }
+      ]
+    },
+    "e4c459e7924153ee": {
+      "source": "自动清理调用明细",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/DetailRetentionSetting.tsx",
+          "line": 7,
+          "column": 17
         }
       ]
     },
@@ -8266,7 +8304,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 67,
+          "line": 69,
           "column": 17
         }
       ]
@@ -8290,13 +8328,25 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 857,
+          "line": 858,
           "column": 14
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1382,
+          "line": 1384,
           "column": 16
+        }
+      ]
+    },
+    "e6b70feb22a5b9c9": {
+      "source": "定期清理已完成调用中超期的请求和响应明细，保留统计数据和会话。",
+      "kind": "text",
+      "placeholders": [],
+      "refs": [
+        {
+          "file": "features/settings/DetailRetentionSetting.tsx",
+          "line": 12,
+          "column": 17
         }
       ]
     },
@@ -8307,7 +8357,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1014,
+          "line": 1015,
           "column": 48
         }
       ]
@@ -8329,7 +8379,7 @@
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1481,
+          "line": 1483,
           "column": 55
         }
       ]
@@ -8370,7 +8420,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1371,
+          "line": 1373,
           "column": 17
         }
       ]
@@ -8382,7 +8432,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1012,
+          "line": 1013,
           "column": 16
         }
       ]
@@ -8406,7 +8456,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 628,
+          "line": 629,
           "column": 15
         }
       ]
@@ -8418,12 +8468,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 659,
+          "line": 660,
           "column": 50
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 673,
+          "line": 674,
           "column": 13
         }
       ]
@@ -8447,7 +8497,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 139,
+          "line": 141,
           "column": 26
         }
       ]
@@ -8483,7 +8533,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 574,
+          "line": 575,
           "column": 19
         }
       ]
@@ -8507,7 +8557,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1067,
+          "line": 1068,
           "column": 22
         }
       ]
@@ -8547,7 +8597,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1164,
+          "line": 1165,
           "column": 48
         }
       ]
@@ -8559,7 +8609,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1373,
+          "line": 1375,
           "column": 17
         }
       ]
@@ -8624,7 +8674,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 198,
+          "line": 201,
           "column": 16
         }
       ]
@@ -8650,7 +8700,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 363,
+          "line": 364,
           "column": 16
         }
       ]
@@ -8679,7 +8729,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 859,
+          "line": 860,
           "column": 41
         }
       ]
@@ -8691,7 +8741,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 750,
+          "line": 751,
           "column": 15
         }
       ]
@@ -8819,7 +8869,7 @@
         },
         {
           "file": "shell/AppLayout.tsx",
-          "line": 33,
+          "line": 39,
           "column": 46
         }
       ]
@@ -8833,7 +8883,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 224,
+          "line": 227,
           "column": 21
         }
       ]
@@ -8907,7 +8957,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 725,
+          "line": 726,
           "column": 23
         }
       ]
@@ -8943,7 +8993,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1449,
+          "line": 1451,
           "column": 20
         }
       ]
@@ -8955,7 +9005,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 166,
+          "line": 169,
           "column": 21
         }
       ]
@@ -8967,7 +9017,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 352,
+          "line": 353,
           "column": 43
         }
       ]
@@ -9020,7 +9070,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 209,
+          "line": 210,
           "column": 21
         }
       ]
@@ -9088,7 +9138,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1150,
+          "line": 1151,
           "column": 50
         }
       ]
@@ -9136,7 +9186,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 340,
+          "line": 341,
           "column": 11
         }
       ]
@@ -9184,12 +9234,12 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 784,
+          "line": 785,
           "column": 34
         },
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 1433,
+          "line": 1435,
           "column": 17
         }
       ]
@@ -9201,7 +9251,7 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 284,
+          "line": 288,
           "column": 38
         }
       ]
@@ -9228,7 +9278,7 @@
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 157,
+          "line": 160,
           "column": 121
         },
         {
@@ -9257,17 +9307,17 @@
       "refs": [
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 62,
+          "line": 64,
           "column": 46
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 178,
+          "line": 181,
           "column": 22
         },
         {
           "file": "features/settings/SettingsPage.tsx",
-          "line": 193,
+          "line": 196,
           "column": 58
         }
       ]
@@ -9291,7 +9341,7 @@
       "refs": [
         {
           "file": "features/home/LegacyHomePage.tsx",
-          "line": 353,
+          "line": 354,
           "column": 74
         }
       ]

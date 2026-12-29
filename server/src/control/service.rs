@@ -141,6 +141,7 @@ pub struct CursorTraceArtifactDetail {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct ObservabilitySettings {
     pub detailed: bool,
+    pub detail_retention_days: u16,
 }
 
 impl ControlService {
@@ -664,6 +665,7 @@ impl ControlService {
     pub async fn observability(&self) -> Result<ObservabilitySettings> {
         Ok(ObservabilitySettings {
             detailed: self.store.detailed_logging().await?,
+            detail_retention_days: self.store.detail_retention_days().await?,
         })
     }
 
@@ -671,7 +673,9 @@ impl ControlService {
         &self,
         settings: ObservabilitySettings,
     ) -> Result<ObservabilitySettings> {
-        self.store.set_detailed_logging(settings.detailed).await?;
+        self.store
+            .set_observability_settings(settings.detailed, settings.detail_retention_days)
+            .await?;
         Ok(settings)
     }
 

@@ -10,7 +10,7 @@ use tower_http::decompression::RequestDecompressionLayer;
 
 use crate::{
     api::cursor::{
-        bidi,
+        bidi, inference_http,
         proxy::{self, CursorProxy},
         run_sse,
     },
@@ -49,7 +49,23 @@ fn router_with_proxy(
     Router::new()
         .route("/__byok-api__/healthz", get(health))
         .route("/agent.v1.AgentService/RunSSE", post(run_sse_handler))
+        .route(
+            "/agent.v1.AgentService/RunPoll",
+            post(agent_run_poll_handler),
+        )
         .route("/aiserver.v1.BidiService/BidiAppend", post(bidi_handler))
+        .route(
+            "/aiserver.v1.InferenceService/RunInference",
+            post(run_inference_handler),
+        )
+        .route(
+            "/aiserver.v1.InferenceService/RunInferenceSSE",
+            post(run_inference_sse_handler),
+        )
+        .route(
+            "/aiserver.v1.InferenceService/RunInferencePoll",
+            post(run_inference_poll_handler),
+        )
         .route(
             "/aiserver.v1.AiService/AvailableDocs",
             post(compatibility::available_docs),
@@ -227,6 +243,55 @@ async fn run_sse_handler(
     }
 }
 
+async fn agent_run_poll_handler(
+    State(registry): State<TransportRegistry>,
+    Extension(proxy): Extension<CursorProxy>,
+    request: Request<Body>,
+) -> Result<Response<Body>> {
+    let (parts, body) = buffered(request).await?;
+    let payload: agent::BidiPollRequest = connect::decode_unary(&body)?;
+    let request_id = payload
+        .request_id
+        .as_ref()
+        .ok_or_else(|| crate::Error::Protocol("Agent Poll 缺少 request_id".into()))?
+        .request_id
+        .clone();
+    match registry.wait_route(&request_id).await {
+        crate::cursor::transport::TransportRoute::Local => {
+            inference_http::agent_run_poll(&registry, Request::from_parts(parts, Body::from(body)))
+                .await
+        }
+        crate::cursor::transport::TransportRoute::Upstream(_) => {
+            proxy::forward(
+                Extension(proxy),
+                Request::from_parts(parts, Body::from(body)),
+            )
+            .await
+        }
+    }
+}
+
+async fn run_inference_handler(
+    State(registry): State<TransportRegistry>,
+    request: Request<Body>,
+) -> Result<Response<Body>> {
+    inference_http::run_inference(&registry, request).await
+}
+
+async fn run_inference_sse_handler(
+    State(registry): State<TransportRegistry>,
+    request: Request<Body>,
+) -> Result<Response<Body>> {
+    inference_http::run_inference_sse(&registry, request).await
+}
+
+async fn run_inference_poll_handler(
+    State(registry): State<TransportRegistry>,
+    request: Request<Body>,
+) -> Result<Response<Body>> {
+    inference_http::run_inference_poll(&registry, request).await
+}
+
 async fn bidi_handler(
     State(registry): State<TransportRegistry>,
     Extension(proxy): Extension<CursorProxy>,
@@ -234,6 +299,42 @@ async fn bidi_handler(
 ) -> Result<Response<Body>> {
     let (parts, body) = buffered(request).await?;
     let request: ai::BidiAppendRequest = connect::decode_unary(&body)?;
+    let existing_native_session = if let Some(id) = request
+        .request_id
+        .as_ref()
+        .filter(|id| !id.request_id.is_empty())
+    {
+        registry
+            .inference_sessions()
+            .get(&id.request_id, false, None)
+            .await?
+            .is_some()
+    } else {
+        false
+    };
+    let native = if existing_native_session {
+        bidi::decode_inference_for_session(&request)?
+    } else {
+        bidi::decode_inference(&request)?
+    };
+    if let Some((request_id, seqno, message)) = native {
+        let trace = registry.trace(&request_id);
+        trace.resume();
+        trace.begin(None, "local_byok_inference", None);
+        registry.require_active_license().await?;
+        if bidi::append_inference(&registry, request_id, seqno, message)
+            .await?
+            .is_some()
+        {
+            let mut response = Response::new(axum::body::Body::empty());
+            *response.status_mut() = StatusCode::OK;
+            response.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/proto"),
+            );
+            return Ok(response);
+        }
+    }
     let decoded = bidi::decode(&request)?;
     let first_model = decoded.model_id().map(str::to_owned);
     let conversation_id = decoded.conversation_id().map(str::to_owned);

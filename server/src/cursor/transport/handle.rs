@@ -15,7 +15,7 @@ use crate::{
     Error, Result,
 };
 
-use super::{OutputHub, TransportAdmission, TransportLifecycle};
+use super::{OutputHub, OutputPoll, TransportAdmission, TransportLifecycle};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransportParent {
@@ -116,6 +116,10 @@ impl TransportHandle {
 
     pub fn subscribe(&self) -> tokio::sync::mpsc::UnboundedReceiver<Bytes> {
         self.output.subscribe()
+    }
+
+    pub async fn poll_output(&self, start: bool) -> Option<OutputPoll> {
+        self.output.poll(start).await
     }
 
     pub fn emit_frame(&self, frame: Bytes) -> bool {

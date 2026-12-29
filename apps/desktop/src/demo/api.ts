@@ -6,6 +6,7 @@ import type {
   LlmCall,
   Model,
   NetworkDiagnosticResult,
+  ObservabilitySettings,
   Overview,
   OverviewTokenUsageBucket,
   PluginRuntimeStatus,
@@ -92,7 +93,7 @@ let harnessStatus: CursorHarnessStatus = {
   cursor_install_path: "/Applications/Cursor.app",
   restart_required: false,
 };
-let detailed = true;
+let observability: ObservabilitySettings = { detailed: true, detail_retention_days: 0 };
 let portSettings = { proxy_port: 0, service_port: 0 };
 let proxySettings: ProxySettings = {
   mode: "default",
@@ -337,10 +338,10 @@ export function installDemoApi() {
       };
       return json(harnessStatus);
     }
-    if (path === "/settings/observability" && method === "GET") return json({ detailed });
-    if (path === "/settings/observability") {
-      detailed = Boolean((body as { detailed?: unknown } | null)?.detailed);
-      return json({ detailed });
+    if (path === "/settings/observability" && method === "GET") return json(observability);
+    if (path === "/settings/observability" && method === "PUT") {
+      observability = body as ObservabilitySettings;
+      return json(observability);
     }
     if (path === "/settings/pricing" && method === "GET") return json(pricingSettings);
     if (path === "/settings/pricing") {

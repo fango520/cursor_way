@@ -18,11 +18,17 @@ use crate::{
     Error, Result,
 };
 
-use super::{compaction::Compaction, request, response};
+use super::{compaction::Compaction, encoding, request, response};
 
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum RunEvent {
     Message(String, ri::RunInferenceServerMessage),
     End(String, RunStatus),
+}
+
+pub(crate) struct RunInput {
+    pub seq: u64,
+    pub message: Client,
 }
 
 pub(crate) struct RunStatus {
@@ -52,7 +58,7 @@ impl RunStatus {
 pub(crate) async fn serve_run(
     registry: TransportRegistry,
     identity: ri::AgentWebSocketRunIdentity,
-    mut input: mpsc::Receiver<Client>,
+    mut input: mpsc::Receiver<RunInput>,
     output: mpsc::Sender<RunEvent>,
     cancelled: CancellationToken,
 ) {
@@ -67,6 +73,7 @@ pub(crate) async fn serve_run(
         emitted_calls: HashMap::new(),
         active: None,
         compacted_history: None,
+        client_seq_acked: 0,
     };
     let status = run.drive(&mut input, cancelled).await;
     let run_id = run.identity.run_id.clone();
@@ -85,6 +92,7 @@ struct Run<'a> {
     emitted_calls: HashMap<String, ToolCallContent>,
     active: Option<Invocation>,
     compacted_history: Option<Compaction>,
+    client_seq_acked: u64,
 }
 
 struct Invocation {
@@ -100,24 +108,39 @@ struct Invocation {
 impl Run<'_> {
     async fn drive(
         &mut self,
-        input: &mut mpsc::Receiver<Client>,
+        input: &mut mpsc::Receiver<RunInput>,
         cancelled: CancellationToken,
     ) -> RunStatus {
         let mut input_open = true;
+        let mut handshaken = false;
         loop {
             if !input_open && self.active.is_none() {
-                return RunStatus::OK;
+                return if handshaken {
+                    RunStatus::OK
+                } else {
+                    RunStatus::invalid("首条消息必须是推理握手。")
+                };
             }
             tokio::select! {
                 biased;
                 () = cancelled.cancelled() => return RunStatus::CANCELLED,
                 command = input.recv(), if input_open => {
                     match command {
-                        Some(command) => match self.command(command).await {
-                            Ok(Some(status)) => return status,
-                            Ok(None) => {}
-                            Err(()) => return RunStatus::CANCELLED,
-                        },
+                        Some(command) => {
+                            let is_handshake =
+                                matches!(&command.message, Client::RunRequest(_));
+                            if !handshaken && !is_handshake {
+                                return RunStatus::invalid("首条消息必须是推理握手。");
+                            }
+                            if is_handshake {
+                                handshaken = true;
+                            }
+                            match self.command(command).await {
+                                Ok(Some(status)) => return status,
+                                Ok(None) => {}
+                                Err(()) => return RunStatus::CANCELLED,
+                            }
+                        }
                         None => input_open = false,
                     }
                 }
@@ -135,6 +158,7 @@ impl Run<'_> {
             .send(RunEvent::Message(
                 self.identity.run_id.clone(),
                 ri::RunInferenceServerMessage {
+                    seq: 0,
                     message: Some(message),
                 },
             ))
@@ -142,7 +166,9 @@ impl Run<'_> {
             .map_err(|_| ())
     }
 
-    async fn command(&mut self, command: Client) -> Result<Option<RunStatus>, ()> {
+    async fn command(&mut self, input: RunInput) -> Result<Option<RunStatus>, ()> {
+        self.client_seq_acked = self.client_seq_acked.max(input.seq);
+        let command = input.message;
         match command {
             Client::RunRequest(run) => {
                 if self.selection.is_some() {
@@ -191,6 +217,10 @@ impl Run<'_> {
                     }));
                 }
                 self.seen_invocations.insert(id.clone());
+                if invoke.delta_base.is_some() {
+                    self.emit(response::invocation_delta_refused(&id)).await?;
+                    return Ok(None);
+                }
                 if let Err(error) = self.start_invocation(invoke).await {
                     self.emit(response::invocation_end(
                         &id,
@@ -222,8 +252,49 @@ impl Run<'_> {
                 return Ok(Some(status));
             }
             Client::ClientHeartbeat(_) => {
-                self.emit(Server::Heartbeat(ri::RunInferenceHeartbeat {}))
-                    .await?;
+                self.emit(Server::Heartbeat(ri::RunInferenceHeartbeat {
+                    client_seq_acked: self.client_seq_acked,
+                    ..Default::default()
+                }))
+                .await?;
+            }
+            Client::AgentEvent(_)
+            | Client::RunRequestLog(_)
+            | Client::ClientFirstCallTimings(_)
+            | Client::DeltaBaseSeed(_) => {}
+            Client::ResolveSubagentModels(resolve) => {
+                let resolved = resolve
+                    .requested_models
+                    .into_iter()
+                    .map(|requested| {
+                        let resolved_slug = self
+                            .selection
+                            .as_ref()
+                            .map(|selection| selection.model_id.clone());
+                        ri::RunInferenceResolvedSubagentModel {
+                            requested,
+                            resolved_slug,
+                            policy: None,
+                        }
+                    })
+                    .collect();
+                self.emit(Server::SubagentModelsResolved(
+                    ri::RunInferenceSubagentModelsResolved {
+                        resolution_id: resolve.resolution_id,
+                        models: resolved,
+                    },
+                ))
+                .await?;
+            }
+            Client::Resume(_) => {
+                self.emit(Server::Heartbeat(ri::RunInferenceHeartbeat {
+                    resume_result: Some(ri::RunInferenceResumeResult {
+                        outcome: ri::RunInferenceResumeOutcome::Unknown as i32,
+                        client_seq_acked: self.client_seq_acked,
+                    }),
+                    ..Default::default()
+                }))
+                .await?;
             }
         }
         Ok(None)
@@ -238,14 +309,21 @@ impl Run<'_> {
         let Some(mut model) = self.selection.clone() else {
             return Err(Error::Protocol("请先选择模型，再开始对话。".into()));
         };
-        if invoke.delta_base.is_some() || invoke.compressed_request.is_some() {
+        if invoke.delta_base.is_some() {
             return Err(Error::Protocol(
                 "此推理请求使用了未协商的消息格式，请新建对话后重试。".into(),
             ));
         }
-        let wire = invoke
-            .request
-            .ok_or_else(|| Error::Protocol("模型调用缺少请求内容，请重试。".into()))?;
+        let wire = match (invoke.request, invoke.compressed_request) {
+            (Some(request), None) => request,
+            (None, Some(compressed)) => encoding::decompress(compressed).await?,
+            (None, None) => return Err(Error::Protocol("模型调用缺少请求内容，请重试。".into())),
+            (Some(_), Some(_)) => {
+                return Err(Error::Protocol(
+                    "模型调用包含冲突的请求内容，请重试。".into(),
+                ))
+            }
+        };
         let requested = wire.requested_model.clone().or_else(|| {
             wire.model_id
                 .as_ref()
@@ -258,12 +336,14 @@ impl Run<'_> {
         if let Some(requested) = requested.filter(|request| !request.model_id.is_empty()) {
             model = request::select(&self.registry, requested).await?.spec;
         }
-        let conversation = self
-            .conversation
-            .clone()
-            .or_else(|| wire.conversation_id.clone().filter(|id| !id.is_empty()));
+        let conversation = wire.conversation_id.clone().filter(|id| !id.is_empty());
         let context_window = model.context_window_tokens;
         let mut request = request::project(wire, model, &self.emitted_calls)?;
+        // Some runs supply their conversation ID only on the first invocation.
+        // Bind it after successful projection so malformed input cannot claim it.
+        if self.conversation.is_none() {
+            self.conversation = conversation;
+        }
         let already_compacted = self
             .compacted_history
             .as_ref()
@@ -272,8 +352,11 @@ impl Run<'_> {
         let invocation = ModelInvocation {
             call_id: uuid::Uuid::new_v4().to_string(),
             run_id: self.identity.request_id.clone(),
-            use_conversation_cache_key: conversation.is_some(),
-            conversation_id: conversation.unwrap_or_else(|| self.identity.request_id.clone()),
+            use_conversation_cache_key: self.conversation.is_some(),
+            conversation_id: self
+                .conversation
+                .clone()
+                .unwrap_or_else(|| self.identity.request_id.clone()),
             provider_call_index: self.invocation_count,
             request,
         };

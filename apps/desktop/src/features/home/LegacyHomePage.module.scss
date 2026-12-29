@@ -129,9 +129,9 @@
 .systemAnnouncementText {
   position: absolute;
   top: 0;
-  left: 100%;
+  left: 0;
   display: block;
-  max-width: none;
+  width: 100%;
   overflow: visible;
   font-size: type.$font-size-2xs;
   line-height: 20px;
@@ -146,10 +146,10 @@
 
 @keyframes system-announcement-scroll {
   from {
-    left: 100%;
+    transform: translateX(100%);
   }
   to {
-    left: -100%;
+    transform: translateX(-100%);
   }
 }
 

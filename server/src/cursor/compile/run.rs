@@ -174,41 +174,49 @@ pub(crate) async fn prepare(
         }
         Some(_) | None => store.ensure_conversation(&conversation_id).await?,
     };
+    // An input anchor can recover a missing checkpoint, but must never override
+    // the branch the client supplied, even when the input ID is reused.
     let base_checkpoint_id = match input_id.as_deref() {
-        Some(input_id) => {
+        Some(input_id) if request.conversation_state.is_none() => {
             store
                 .anchor_input(&conversation_id, input_id, proposed_base_checkpoint_id)
                 .await?
         }
-        None => proposed_base_checkpoint_id,
+        _ => proposed_base_checkpoint_id,
     };
-    let mut projected_user_context = if input_id.is_some() && !compacting && !background_completion
-    {
-        break_messages::compile_request_context(
-            "identity",
-            &request_context,
-            base_messages.as_deref().unwrap_or_default(),
-        )?
+    let history = base_messages.as_deref().unwrap_or_default();
+    let projected_user_context = if input_id.is_some() && !compacting && !background_completion {
+        break_messages::compile_request_context("identity", &request_context, history)?
     } else {
         None
     };
     if event_id.is_none() {
         if let (Some(input_id), Some(user)) = (input_id.as_deref(), turn_user.as_ref()) {
-            event_id = Some(
-                break_messages::user_event_id(
-                    input_id,
-                    checkpoint_mode,
-                    user,
-                    &request_context,
-                    &action_context,
-                    projected_user_context
-                        .as_ref()
-                        .map(|message| &message.content),
-                    compiler,
-                    blob_sync,
-                )
-                .await?,
-            );
+            // Hash the effective context even when it is already in the checkpoint.
+            // Otherwise the first retry would hash a different payload.
+            let active_context = projected_user_context.as_ref().or_else(|| {
+                history
+                    .iter()
+                    .rev()
+                    .find(|message| message.message_id.starts_with("request-context:"))
+            });
+            let semantic_id = break_messages::user_event_id(
+                input_id,
+                checkpoint_mode,
+                user,
+                &request_context,
+                &action_context,
+                active_context.map(|message| &message.content),
+                compiler,
+                blob_sync,
+            )
+            .await?;
+            event_id = Some(replay_event_id(
+                history,
+                input_id,
+                semantic_id,
+                projected_user_context.is_some(),
+            ));
         }
     }
     let existing_runtime = match event_id.as_deref() {
@@ -222,17 +230,20 @@ pub(crate) async fn prepare(
     let request_context_message = match event_id.as_deref() {
         Some(event_id) if !compacting && !background_completion => {
             let message_id = format!("request-context:{event_id}");
-            match store.message(&conversation_id, &message_id).await? {
-                Some(message) => Some(message),
-                None if input_id.is_some() => projected_user_context.take().map(|mut message| {
+            if input_id.is_some() {
+                projected_user_context.map(|mut message| {
                     message.message_id = message_id;
                     message
-                }),
-                None => break_messages::compile_request_context(
-                    event_id,
-                    &request_context,
-                    base_messages.as_deref().unwrap_or_default(),
-                )?,
+                })
+            } else {
+                match store.message(&conversation_id, &message_id).await? {
+                    Some(message) => Some(message),
+                    None => break_messages::compile_request_context(
+                        event_id,
+                        &request_context,
+                        history,
+                    )?,
+                }
             }
         }
         _ => None,
@@ -351,6 +362,33 @@ pub(crate) async fn prepare(
             background_completion,
         },
     ))
+}
+
+fn replay_event_id(
+    history: &[CanonicalMessage],
+    input_id: &str,
+    semantic_id: String,
+    context_changed: bool,
+) -> String {
+    let prefix = format!("{input_id}:");
+    let previous = history
+        .iter()
+        .rev()
+        .filter_map(|message| message.runtime_event_id.as_deref())
+        .find(|event| event.starts_with(&prefix));
+    let Some(previous) = previous else {
+        return semantic_id;
+    };
+    if !context_changed
+        && (previous == semantic_id || previous.starts_with(&format!("{semantic_id}:")))
+    {
+        return previous.to_owned();
+    }
+    // Chain changes to the last occurrence so A → B → A appends a distinct A.
+    format!(
+        "{semantic_id}:{}",
+        BlobId::digest(previous.as_bytes()).to_base64()
+    )
 }
 
 fn runtime_message_text(message: &CanonicalMessage) -> Result<String> {

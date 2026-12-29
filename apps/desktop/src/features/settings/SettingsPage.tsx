@@ -3,6 +3,7 @@ import { api, type ProxySettings, type ProxySettingsInput, type StatisticsStorag
 import { PageContent } from "../../shell/layout/PageContent";
 import { LegacyModelImport } from "../models/LegacyModelImport";
 import { DiagnosticsSettingsCard } from "./DiagnosticsSettingsCard";
+import { DetailRetentionSetting } from "./DetailRetentionSetting";
 import { ConfigTransferCard } from "./ConfigTransferCard";
 import { AppLifecycleSettingsCard } from "./AppLifecycleSettingsCard";
 import { CommitSettingsCard } from "./CommitSettingsCard";
@@ -21,7 +22,7 @@ import { themeOptions } from "../../shared/theme/theme";
 import styles from "./SettingsPage.module.scss";
 
 export function SettingsPage() {
-  const { detailed, ports, theme } = useAppStore();
+  const { observability, ports, theme } = useAppStore();
   const { preference, locale } = useI18n();
   const message = useMessage();
   const [proxyPort, setProxyPort] = useState(String(ports.proxy_port));
@@ -37,11 +38,12 @@ export function SettingsPage() {
   const [editingProxy, setEditingProxy] = useState(false);
   const [savingProxy, setSavingProxy] = useState(false);
   useEffect(() => {
-    void Promise.all([api.statisticsStorage(), api.proxySettings()]).then(([nextStorage, nextProxy]) => {
-      setStorage(nextStorage);
+    const reportError = (cause: unknown) => message(cause instanceof Error ? cause.message : String(cause));
+    void api.statisticsStorage().then(setStorage).catch(reportError);
+    void api.proxySettings().then((nextProxy) => {
       setOutboundProxy(nextProxy);
       setProxyDraft({ mode: nextProxy.mode, address: nextProxy.address, auth_enabled: nextProxy.auth_enabled, username: nextProxy.username, password: "" });
-    }).catch((cause) => message(cause instanceof Error ? cause.message : String(cause)));
+    }).catch(reportError);
   }, [message]);
   useEffect(() => {
     setProxyPort(String(ports.proxy_port));
@@ -146,8 +148,9 @@ export function SettingsPage() {
           </div>
           <Checkbox
             label={t("详细模式")}
-            checked={detailed}
-            onChange={(checked) => void appStore.updateDetailed(checked)}
+            checked={observability?.detailed ?? false}
+            disabled={!observability}
+            onChange={(detailed) => void appStore.updateObservability({ detailed })}
           />
         </div>
       </TitledCard>
@@ -223,7 +226,7 @@ export function SettingsPage() {
             <strong>{t("界面语言")}</strong>
             <small>{t("默认跟随操作系统；不支持的系统语言使用英文。当前：{language}", { language: locale === "zh-CN" ? "简体中文" : locale === "pt-BR" ? "Português (Brasil)" : "English" })}</small>
           </div>
-          <div className={styles.languageControl}>
+          <div className={styles.selectControl}>
             <Select
               value={preference}
               ariaLabel={t("界面语言")}
@@ -252,6 +255,7 @@ export function SettingsPage() {
         </div>
       </TitledCard>
       <TitledCard title={t("存储管理")}>
+        <DetailRetentionSetting />
         <div className={styles.storageRow}>
           <div>
             <strong>{t("统计数据")}</strong>

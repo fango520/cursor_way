@@ -8,7 +8,8 @@ use serde_json::{json, Map, Value};
 use crate::{
     config::ProviderConfig,
     model::{
-        ContentPart, ModelInvocation, ModelLatency, ProjectedContent, ProjectedMessage, Role, Usage,
+        openai_function_parameters, ContentPart, ModelInvocation, ModelLatency, ProjectedContent,
+        ProjectedMessage, Role, Usage,
     },
     Error, Result,
 };
@@ -79,7 +80,7 @@ impl Provider for OpenAiResponsesProvider {
             if !request.prompt.tools.is_empty() {
                 body["tools"] = json!(request.prompt.tools.iter().map(|tool| json!({
                     "type":"function", "name":tool.name, "description":tool.description,
-                    "parameters":tool.parameters, "strict":false
+                    "parameters":openai_function_parameters(&tool.parameters), "strict":false
                 })).collect::<Vec<_>>());
             }
             apply_model(&mut body, &request.model, config.max_output_tokens)?;

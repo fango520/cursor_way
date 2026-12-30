@@ -10,8 +10,8 @@ use serde_json::{json, Map, Value};
 use crate::{
     config::ProviderConfig,
     model::{
-        ContentPart, ModelInvocation, ModelLatency, ProjectedContent, ProjectedMessage, Role,
-        ToolCallContent, Usage,
+        openai_function_parameters, ContentPart, ModelInvocation, ModelLatency, ProjectedContent,
+        ProjectedMessage, Role, ToolCallContent, Usage,
     },
     Error, Result,
 };
@@ -82,7 +82,8 @@ impl Provider for OpenAiChatProvider {
             });
             if !request.prompt.tools.is_empty() {
                 body["tools"] = json!(request.prompt.tools.iter().map(|tool| json!({"type":"function","function":{
-                    "name": tool.name, "description": tool.description, "parameters": tool.parameters
+                    "name": tool.name, "description": tool.description,
+                    "parameters": openai_function_parameters(&tool.parameters)
                 }})).collect::<Vec<_>>());
             }
             apply_model(&mut body, &request.model, config.max_output_tokens)?;
